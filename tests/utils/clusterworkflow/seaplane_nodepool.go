@@ -78,6 +78,24 @@ func NewSeaplaneNodePoolReplica(
 	if err != nil {
 		return nil, err
 	}
+	cluster, err := client.SeaplaneV1alpha1().Clusters().Get(context.Background(), clusterName, spplatform.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("get Seaplane cluster %q before creating nodepool: %w", clusterName, err)
+	}
+	if string(cluster.UID) != clusterID {
+		return nil, fmt.Errorf(
+			"seaplane cluster %q UID %q does not match configured cluster ID %q",
+			clusterName,
+			cluster.UID,
+			clusterID,
+		)
+	}
+	if err := ensureSeaplaneOperatorRoleTrustForCluster(context.Background(), client, cluster); err != nil {
+		return nil, fmt.Errorf("seaplane nodepools for cluster %q cannot be created: %w", clusterName, err)
+	}
+	if err := ensureSeaplaneClusterPrivateDNS(context.Background(), cluster); err != nil {
+		return nil, fmt.Errorf("seaplane nodepools for cluster %q cannot be created: %w", clusterName, err)
+	}
 	instanceType := config.GetComputeMachineType()
 	if instanceType == "" {
 		instanceType = "m5.xlarge"

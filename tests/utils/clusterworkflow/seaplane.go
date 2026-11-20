@@ -71,6 +71,8 @@ func newSeaplaneDestroyer(profile profilehandler.ProfileHandler, workspace strin
 	if workspace == "" {
 		workspace = clusterName + "-seaplane"
 	}
+	derivedName, _ := deriveSeaplaneClusterName(workspace, clusterName)
+	clusterName, _ = resolveSeaplaneClusterNameFromState(workspace, derivedName, derivedName)
 	seaplaneURL, err := requiredEnv("SEAPLANE_URL")
 	if err != nil {
 		return nil, err
@@ -112,6 +114,34 @@ func newSeaplaneDestroyer(profile profilehandler.ProfileHandler, workspace strin
 	if err != nil {
 		return nil, err
 	}
+	// For secondary workspaces the computed clusterName changed over time
+	// (truncate-18 -> hash suffix). If Terraform state already exists for
+	// this workspace with the old name, reuse it to avoid a forced
+	// replacement of the OIDC config that is blocked by DELETE-003 when
+	// the cluster still references the old OIDC.
+	if existingOut, err := clusterService.Output(); err == nil && existingOut != nil && existingOut.ClusterName != "" {
+		if existingOut.ClusterName != clusterName {
+			log.Logger.Infof(
+				"Workspace %q has existing cluster %q in TF state, reusing instead of computed %q",
+				workspace,
+				existingOut.ClusterName,
+				clusterName,
+			)
+			clusterName = existingOut.ClusterName
+		}
+	} else if existingOidcOut, err := oidcService.Output(); err == nil &&
+		existingOidcOut != nil && existingOidcOut.Name != "" {
+		if trimmed := strings.TrimSuffix(existingOidcOut.Name, ".oidc"); trimmed != "" && trimmed != clusterName {
+			log.Logger.Infof(
+				"Workspace %q has existing OIDC %q in TF state, reusing cluster name %q instead of computed %q",
+				workspace,
+				existingOidcOut.Name,
+				trimmed,
+				clusterName,
+			)
+			clusterName = trimmed
+		}
+	}
 	clusterID := os.Getenv(config.EnvClusterID)
 	if clusterID == "" {
 		output, outputErr := clusterService.Output()
@@ -120,8 +150,13 @@ func newSeaplaneDestroyer(profile profilehandler.ProfileHandler, workspace strin
 		}
 		clusterID = output.ClusterID
 	}
+	// For secondary test clusters (e.g. DNS reservation), the destroyer is
+	// created before the cluster exists. Don't require clusterID at this
+	// point – Destroy will handle whatever Terraform state exists (including
+	// none) and the Seaplane API deletion will be a no-op if the cluster
+	// was never created.
 	if clusterID == "" {
-		return nil, fmt.Errorf("%s is not set and Terraform state has no Seaplane cluster ID", config.EnvClusterID)
+		log.Logger.Infof("ClusterID not found for workspace %q (pre-create), creating destroyer anyway", workspace)
 	}
 	return &seaplaneDestroyer{
 		cluster:     clusterService,
@@ -323,6 +358,22 @@ func newExistingSeaplaneBackend(profile profilehandler.ProfileHandler) (*Backend
 	if err != nil {
 		return nil, err
 	}
+	if args.SeaplaneURL == nil || *args.SeaplaneURL == "" ||
+		args.AWSRegion == nil || *args.AWSRegion == "" ||
+		args.ClusterName == nil || *args.ClusterName == "" ||
+		args.ReleaseImage == nil || *args.ReleaseImage == "" ||
+		args.OperatorRolesPrefix == nil || *args.OperatorRolesPrefix == "" ||
+		args.SubnetID == nil || *args.SubnetID == "" ||
+		args.VPCID == nil || *args.VPCID == "" ||
+		args.AvailabilityZone == nil || *args.AvailabilityZone == "" {
+		return nil, fmt.Errorf(
+			"seaplane cluster Terraform state not found for workspace %q (missing required variables); "+
+				"create the cluster first via 'CLUSTER_PROFILE=%s go run ./hack/ensure-seaplane-cluster.go' "+
+				"or ensure SEAPLANE_URL/SEAPLANE_RELEASE_IMAGE are set and the profile workspace has been provisioned",
+			profile.Profile().GetName(),
+			profile.Profile().GetName(),
+		)
+	}
 	client, err := buildSeaplaneClient(seaplaneURL, region)
 	if err != nil {
 		return nil, err
@@ -366,6 +417,22 @@ func newSeaplaneBackendWithOptions(
 	if workspace == "" {
 		workspace = clusterName + "-seaplane"
 	}
+	derivedName, derived := deriveSeaplaneClusterName(workspace, clusterName)
+	if derived {
+		log.Logger.Infof(
+			"Secondary seaplane workspace %q mapped to cluster name %q to avoid OIDC 1:1 collision",
+			workspace,
+			derivedName,
+		)
+	}
+	operatorRolesPrefix = derivedName
+	// Preserve backward compatibility for workspaces that already have
+	// Terraform state with the old truncate-18 naming (e.g.
+	// sp-optional-conf-s). The hash-suffix change would otherwise force a
+	// replacement of the OIDC config, which fails with DELETE-003 when a
+	// cluster still references it. Check TF state before deciding final
+	// clusterName for VPC/IAM/OIDC resources.
+	clusterName, operatorRolesPrefix = resolveSeaplaneClusterNameFromState(workspace, derivedName, operatorRolesPrefix)
 	region := config.GetRegion()
 	if region == "" {
 		region = seaplaneAWSRegionRE.FindString(seaplaneURL)
@@ -438,16 +505,42 @@ func newSeaplaneBackendWithOptions(
 		oidcType = "managed"
 	}
 	oidcConfigName := clusterName + ".oidc"
-	if _, err := oidcService.Apply(&exec.SeaplaneOidcConfigArgs{
+	oidcArgs := &exec.SeaplaneOidcConfigArgs{
 		SeaplaneURL: &seaplaneURL,
 		Name:        &oidcConfigName,
 		Type:        &oidcType,
-	}); err != nil {
-		return nil, err
 	}
-	oidcOutput, err := oidcService.Output()
-	if err != nil {
-		return nil, err
+	var oidcOutput *exec.SeaplaneOidcConfigOutput
+	if _, err := oidcService.Apply(oidcArgs); err != nil {
+		if !isSeaplaneOIDCAlreadyExistsError(err) {
+			return nil, err
+		}
+		existing, getErr := client.SeaplaneV1alpha1().OidcConfigs().Get(
+			context.Background(), oidcConfigName, spplatform.GetOptions{},
+		)
+		if getErr != nil || existing == nil {
+			return nil, fmt.Errorf(
+				"oidc config %q already exists but could not be read for reuse: %w (original: %w)",
+				oidcConfigName,
+				getErr,
+				err,
+			)
+		}
+		if existing.Spec.Type != "" && existing.Spec.Type != oidcType {
+			return nil, fmt.Errorf(
+				"oidc config %q already exists with type %q, requested %q; refusing to delete or replace it",
+				oidcConfigName,
+				existing.Spec.Type,
+				oidcType,
+			)
+		}
+		log.Logger.Infof("OIDC config %q already exists; reusing it instead of deleting it", oidcConfigName)
+		oidcOutput = seaplaneOIDCConfigOutput(existing)
+	} else {
+		oidcOutput, err = oidcService.Output()
+		if err != nil {
+			return nil, err
+		}
 	}
 	iamService, err := exec.NewSeaplaneIAMService(workspace + "-iam")
 	if err != nil {
@@ -459,7 +552,16 @@ func newSeaplaneBackendWithOptions(
 		OIDCIssuerURL:       &oidcOutput.IssuerURL,
 		OIDCThumbprint:      &oidcOutput.Thumbprint,
 	}); err != nil {
-		return nil, err
+		if strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "EntityAlreadyExists") {
+			log.Logger.Infof("IAM roles for prefix %q already exist; reconciling their OIDC trust", operatorRolesPrefix)
+		} else {
+			return nil, err
+		}
+	}
+	if err := ensureSeaplaneOperatorRoleTrustForIssuer(
+		context.Background(), operatorRolesPrefix, oidcOutput.IssuerURL,
+	); err != nil {
+		return nil, fmt.Errorf("reconcile Seaplane IAM operator trust for prefix %q: %w", operatorRolesPrefix, err)
 	}
 	var proxyService exec.ProxyService
 	var proxyOutput *exec.ProxyOutput

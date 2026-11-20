@@ -7,6 +7,21 @@ import (
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/exec/manifests"
 )
 
+// SeaplaneOperatorRoleSuffixes returns the operator role suffixes created by
+// tests/tf-manifests/aws/iam-roles/seaplane/main.tf. Keep this list in sync
+// with the operator_role_suffixes local in that manifest.
+func SeaplaneOperatorRoleSuffixes() []string {
+	return []string{
+		"-ingress",
+		"-cloud-controller-manager",
+		"-ebs-csi",
+		"-image-registry",
+		"-network-config",
+		"-control-plane-operator",
+		"-node-pool-management",
+	}
+}
+
 // SeaplaneIAMArgs contains the Terraform variable values for the Seaplane
 // IAM roles manifest (OIDC provider + operator roles + worker role).
 // Apply AFTER the cluster resource so that OIDCIssuerURL is known.

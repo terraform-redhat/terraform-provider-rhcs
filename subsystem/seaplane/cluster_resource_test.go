@@ -1491,13 +1491,13 @@ var _ = Describe("rhcs_cluster_seaplane", func() {
 			Expect(resource).To(matchJQ(".attributes.aws.additional_allowed_principals[1]", updatedPrincipals[1]))
 
 			Terraform.Source(seaplaneClusterAllowedPrincipalsTerraformConfig(
-				seaplaneServer.URL(), nil,
+				seaplaneServer.URL(), clearedPrincipals,
 			))
 			runOutput = Terraform.Apply()
 			Expect(runOutput.ExitCode).To(BeZero())
 
 			resource = Terraform.Resource("rhcs_cluster_seaplane", "test")
-			Expect(resource).To(matchJQ(".attributes.aws.additional_allowed_principals", nil))
+			Expect(resource).To(matchJQ(".attributes.aws.additional_allowed_principals", []any{}))
 		})
 	})
 

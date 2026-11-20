@@ -577,7 +577,16 @@ func awsBundleWithStringList(bundle types.Object, name string, values []string) 
 
 	attributes := bundle.Attributes()
 	if len(values) == 0 {
-		attributes[name] = types.ListNull(types.StringType)
+		// Optional+Computed list attributes plan as an empty list when the
+		// practitioner explicitly clears them. Returning null here would make
+		// Terraform fail with "Provider produced inconsistent result after
+		// apply" (planned empty list, state null). Preserve the empty list when
+		// the plan/state already carries one; keep null for unset attributes.
+		if existing, ok := attributes[name].(types.List); ok && !existing.IsNull() && !existing.IsUnknown() {
+			attributes[name], _ = types.ListValue(types.StringType, nil)
+		} else {
+			attributes[name] = types.ListNull(types.StringType)
+		}
 	} else {
 		elements := make([]attr.Value, len(values))
 		for index, value := range values {

@@ -145,7 +145,10 @@ func TestClusterPostFlattenRefreshesAdditionalAllowedPrincipals(t *testing.T) {
 			if !ok {
 				t.Fatalf("additional_allowed_principals is %T, want types.List", state.Aws.Attributes()["additional_allowed_principals"])
 			}
-			want := types.ListNull(types.StringType)
+			// An explicit empty list is preserved to match the Terraform plan
+			// for Optional+Computed attributes. A stale non-empty list is
+			// cleared to the empty list rather than null.
+			want := stringList(t, nil)
 			if len(testCase.principals) > 0 {
 				want = stringList(t, testCase.principals)
 			}
@@ -153,6 +156,31 @@ func TestClusterPostFlattenRefreshesAdditionalAllowedPrincipals(t *testing.T) {
 				t.Fatalf("additional_allowed_principals = %s, want %s", refreshed, want)
 			}
 		})
+	}
+}
+
+func TestClusterPostFlattenKeepsNullAdditionalAllowedPrincipals(t *testing.T) {
+	state := ClusterState{
+		Aws: awsObjectWithPrincipals(t, types.ListNull(types.StringType)),
+	}
+	response := &v1alpha1.Cluster{
+		Spec: v1alpha1.ClusterSpec{
+			HostedCluster: v1alpha1.HostedClusterSpecPassthrough{
+				Platform: v1alpha1.PlatformSpec{
+					AWS: &v1alpha1.AWSPlatformSpec{},
+				},
+			},
+		},
+	}
+
+	(&ClusterHandlerImpl{}).PostFlatten(context.Background(), &state, response)
+
+	refreshed, ok := state.Aws.Attributes()["additional_allowed_principals"].(types.List)
+	if !ok {
+		t.Fatalf("additional_allowed_principals is %T, want types.List", state.Aws.Attributes()["additional_allowed_principals"])
+	}
+	if !refreshed.IsNull() {
+		t.Fatalf("additional_allowed_principals = %s, want null", refreshed)
 	}
 }
 

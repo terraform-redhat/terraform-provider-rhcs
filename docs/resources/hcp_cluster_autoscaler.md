@@ -10,6 +10,27 @@ description: |-
 
 Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only.
 
+Omitted settings use the values returned by the API. Removing a setting from
+configuration retains its current value; it does not reset the setting to a
+default. Configure an explicit value to change it.
+
+## Prerequisites
+
+The Phase-2 settings (`balancing_ignored_labels`, `scale_down`, `expanders`,
+`max_free_difference_ratio`, `kube_client_qps`, `kube_client_burst`) and the
+`reset_on_destroy` reset call require a ROSA HCP cluster on OpenShift 4.20 or
+newer with Clusters Service support for these settings. On an older cluster, or
+before Clusters Service ships the autoscaler reset API, the request fails with an
+API error instead of being rejected at plan time.
+
+`balancing_ignored_labels = []` clears the label list. `expanders` cannot be
+cleared, because the API requires one to three entries.
+
+This resource takes ownership of the cluster's autoscaler. Changes made outside
+Terraform (`rosa edit autoscaler`, or `rosa delete autoscaler`, which resets an
+HCP autoscaler to its defaults) appear as drift rather than an error, and a
+setting that is removed from configuration keeps its remote value.
+
 ## Example Usage
 
 ```terraform

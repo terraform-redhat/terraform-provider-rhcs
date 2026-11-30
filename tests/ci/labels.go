@@ -53,3 +53,6 @@ var Low = Label("Low")
 
 // exclude
 var Exclude = Label("Exclude")
+
+// expensive: the test cases provision costly resources (e.g. bare-metal or GPU instances, capacity reservations)
+var Expensive = Label("expensive")

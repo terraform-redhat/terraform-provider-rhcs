@@ -899,7 +899,7 @@ var _ = Describe("HCP MachinePool", ci.Day2, ci.FeatureMachinepool, func() {
 		})
 
 	It("can create with image type set - [id:87302]",
-		ci.Critical, ci.FeatureMachinepoolImageType, func() {
+		ci.Critical, ci.FeatureMachinepoolImageType, ci.Expensive, func() {
 			By("Create machinepool without an image type set")
 			replicas := 3
 			machineType := "m5.xlarge"

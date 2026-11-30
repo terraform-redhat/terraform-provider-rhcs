@@ -59,7 +59,9 @@ func (r *ClusterAutoscalerResource) Metadata(ctx context.Context, req resource.M
 
 func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: `Cluster-wide autoscaling configuration. This resource is currently unavailable and using will result in error 'Autoscaler configuration is not available'`,
+		Description: "Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; " +
+			"creating this resource updates the existing autoscaler, and deleting the resource removes it " +
+			"from the Terraform state only.",
 		Attributes: map[string]schema.Attribute{
 			"cluster": schema.StringAttribute{
 				Description: "Identifier of the cluster." + common.ValueCannotBeChangedStringDescription,

@@ -3,12 +3,12 @@
 page_title: "rhcs_hcp_cluster_autoscaler Resource - terraform-provider-rhcs"
 subcategory: ""
 description: |-
-  Cluster-wide autoscaling configuration. This resource is currently unavailable and using will result in error 'Autoscaler configuration is not available'
+  Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only.
 ---
 
 # rhcs_hcp_cluster_autoscaler (Resource)
 
-Cluster-wide autoscaling configuration. This resource is currently unavailable and using will result in error 'Autoscaler configuration is not available'
+Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only.
 
 ## Example Usage
 

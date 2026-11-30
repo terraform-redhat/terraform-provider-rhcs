@@ -921,8 +921,8 @@ var _ = Describe("Edit MachinePool", ci.Day2, ci.FeatureMachinepool, func() {
 			dmpArgFromMachinepoolForTesting.MinReplicas = new(zeroReplicas)
 			_, err = dmpService.Apply(dmpArgFromMachinepoolForTesting)
 			Expect(err).To(HaveOccurred())
-			Expect(output).To(ContainSubstring("Failed to update machine pool"))
-			Expect(output).To(ContainSubstring("must be a integer greater than 0"))
+			Expect(err.Error()).To(ContainSubstring("Failed to update machine pool"))
+			Expect(err.Error()).To(ContainSubstring("must be a integer greater than 0"))
 		} else {
 			By("Edit the deafult machinepool replicas to 0")
 			dmpArgFromMachinepoolForTesting.Replicas = new(zeroReplicas)

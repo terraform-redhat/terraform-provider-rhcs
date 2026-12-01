@@ -4,7 +4,18 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
   pod_priority_threshold  = -10
   max_node_provision_time = "15m"
 
+  balancing_ignored_labels = ["topology.ebs.csi.aws.com/zone"]
+
   resource_limits = {
     max_nodes_total = 5
+  }
+
+  scale_down = {
+    enabled               = true
+    unneeded_time         = "10m"
+    utilization_threshold = "0.5"
+    delay_after_add       = "10m"
+    delay_after_delete    = "5m"
+    delay_after_failure   = "10m"
   }
 }

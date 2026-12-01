@@ -22,15 +22,35 @@ import (
 )
 
 type ClusterAutoscalerState struct {
-	Cluster              types.String `tfsdk:"cluster"`
-	MaxPodGracePeriod    types.Int64  `tfsdk:"max_pod_grace_period"`
-	PodPriorityThreshold types.Int64  `tfsdk:"pod_priority_threshold"`
-	MaxNodeProvisionTime types.String `tfsdk:"max_node_provision_time"`
-	ResourceLimits       types.Object `tfsdk:"resource_limits"`
+	Cluster                types.String `tfsdk:"cluster"`
+	MaxPodGracePeriod      types.Int64  `tfsdk:"max_pod_grace_period"`
+	PodPriorityThreshold   types.Int64  `tfsdk:"pod_priority_threshold"`
+	MaxNodeProvisionTime   types.String `tfsdk:"max_node_provision_time"`
+	BalancingIgnoredLabels types.List   `tfsdk:"balancing_ignored_labels"`
+	ResourceLimits         types.Object `tfsdk:"resource_limits"`
+	ScaleDown              types.Object `tfsdk:"scale_down"`
 }
 
-const maxNodesTotalAttribute = "max_nodes_total"
+const (
+	maxNodesTotalAttribute = "max_nodes_total"
+
+	scaleDownEnabledAttribute              = "enabled"
+	scaleDownUnneededTimeAttribute         = "unneeded_time"
+	scaleDownUtilizationThresholdAttribute = "utilization_threshold"
+	scaleDownDelayAfterAddAttribute        = "delay_after_add"
+	scaleDownDelayAfterDeleteAttribute     = "delay_after_delete"
+	scaleDownDelayAfterFailureAttribute    = "delay_after_failure"
+)
 
 var resourceLimitsAttributeTypes = map[string]attr.Type{
 	maxNodesTotalAttribute: types.Int64Type,
+}
+
+var scaleDownAttributeTypes = map[string]attr.Type{
+	scaleDownEnabledAttribute:              types.BoolType,
+	scaleDownUnneededTimeAttribute:         types.StringType,
+	scaleDownUtilizationThresholdAttribute: types.StringType,
+	scaleDownDelayAfterAddAttribute:        types.StringType,
+	scaleDownDelayAfterDeleteAttribute:     types.StringType,
+	scaleDownDelayAfterFailureAttribute:    types.StringType,
 }

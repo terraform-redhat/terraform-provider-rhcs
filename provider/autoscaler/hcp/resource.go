@@ -102,6 +102,16 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 				},
 				Validators: []validator.String{autoscaler.PositiveDurationStringValidator("max node provision time validation")},
 			},
+			"balancing_ignored_labels": schema.ListAttribute{
+				Description: "This option specifies labels that cluster autoscaler should ignore when " +
+					"considering node group similarity. For example, if you have nodes with " +
+					"'topology.ebs.csi.aws.com/zone' label, you can add name of this label here " +
+					"to prevent cluster autoscaler from splitting nodes into different node groups " +
+					"based on its value.",
+				ElementType: types.StringType,
+				Optional:    true,
+				Computed:    true,
+			},
 			"resource_limits": schema.SingleNestedAttribute{
 				Description: "Constraints of autoscaling resources.",
 				Optional:    true,
@@ -118,6 +128,51 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 							int64planmodifier.UseNonNullStateForUnknown(),
 						},
 						Validators: []validator.Int64{int64validator.AtLeast(0)},
+					},
+				},
+			},
+			"scale_down": schema.SingleNestedAttribute{
+				Description: "Configuration of scale down operation.",
+				Optional:    true,
+				Computed:    true,
+				Attributes: map[string]schema.Attribute{
+					scaleDownEnabledAttribute: schema.BoolAttribute{
+						Description: "Should cluster-autoscaler scale down the cluster.",
+						Optional:    true,
+						Computed:    true,
+					},
+					scaleDownUnneededTimeAttribute: schema.StringAttribute{
+						Description: "How long a node should be unneeded before it is eligible for scale down.",
+						Optional:    true,
+						Computed:    true,
+						Validators:  []validator.String{autoscaler.PositiveDurationStringValidator("unneeded time to scale down")},
+					},
+					scaleDownUtilizationThresholdAttribute: schema.StringAttribute{
+						Description: "Node utilization level, defined as sum of requested resources divided " +
+							"by capacity, below which a node can be considered for scale down.",
+						Optional: true,
+						Computed: true,
+						Validators: []validator.String{
+							autoscaler.StringFloatRangeValidator("utilization threshold validation", 0.0, 1.0),
+						},
+					},
+					scaleDownDelayAfterAddAttribute: schema.StringAttribute{
+						Description: "How long after scale up that scale down evaluation resumes.",
+						Optional:    true,
+						Computed:    true,
+						Validators:  []validator.String{autoscaler.PositiveDurationStringValidator("delay after add validation")},
+					},
+					scaleDownDelayAfterDeleteAttribute: schema.StringAttribute{
+						Description: "How long after node deletion that scale down evaluation resumes.",
+						Optional:    true,
+						Computed:    true,
+						Validators:  []validator.String{autoscaler.PositiveDurationStringValidator("delay after delete validation")},
+					},
+					scaleDownDelayAfterFailureAttribute: schema.StringAttribute{
+						Description: "How long after scale down failure that scale down evaluation resumes.",
+						Optional:    true,
+						Computed:    true,
+						Validators:  []validator.String{autoscaler.PositiveDurationStringValidator("delay after failure validation")},
 					},
 				},
 			},
@@ -384,6 +439,16 @@ func populateAutoscalerState(object *cmv1.ClusterAutoscaler, clusterId string, s
 
 	state.MaxNodeProvisionTime = common.EmptiableStringToStringType(object.MaxNodeProvisionTime())
 
+	if value, exists := object.GetBalancingIgnoredLabels(); exists {
+		list, err := common.StringArrayToList(value)
+		if err != nil {
+			return err
+		}
+		state.BalancingIgnoredLabels = list
+	} else {
+		state.BalancingIgnoredLabels = types.ListNull(types.StringType)
+	}
+
 	state.ResourceLimits = types.ObjectNull(resourceLimitsAttributeTypes)
 	if object.ResourceLimits() != nil {
 		maxNodesTotal := types.Int64Null()
@@ -392,6 +457,23 @@ func populateAutoscalerState(object *cmv1.ClusterAutoscaler, clusterId string, s
 		}
 		state.ResourceLimits = types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
 			maxNodesTotalAttribute: maxNodesTotal,
+		})
+	}
+
+	state.ScaleDown = types.ObjectNull(scaleDownAttributeTypes)
+	if object.ScaleDown() != nil {
+		enabled := types.BoolNull()
+		if value, exists := object.ScaleDown().GetEnabled(); exists {
+			enabled = types.BoolValue(value)
+		}
+		utilizationThreshold := common.EmptiableStringToStringType(object.ScaleDown().UtilizationThreshold())
+		state.ScaleDown = types.ObjectValueMust(scaleDownAttributeTypes, map[string]attr.Value{
+			scaleDownEnabledAttribute:              enabled,
+			scaleDownUnneededTimeAttribute:         common.EmptiableStringToStringType(object.ScaleDown().UnneededTime()),
+			scaleDownUtilizationThresholdAttribute: utilizationThreshold,
+			scaleDownDelayAfterAddAttribute:        common.EmptiableStringToStringType(object.ScaleDown().DelayAfterAdd()),
+			scaleDownDelayAfterDeleteAttribute:     common.EmptiableStringToStringType(object.ScaleDown().DelayAfterDelete()),
+			scaleDownDelayAfterFailureAttribute:    common.EmptiableStringToStringType(object.ScaleDown().DelayAfterFailure()),
 		})
 	}
 	return nil
@@ -413,6 +495,10 @@ func clusterAutoscalerStateToObject(state *ClusterAutoscalerState) (*cmv1.Cluste
 		builder.MaxNodeProvisionTime(state.MaxNodeProvisionTime.ValueString())
 	}
 
+	if !state.BalancingIgnoredLabels.IsNull() && !state.BalancingIgnoredLabels.IsUnknown() {
+		builder.BalancingIgnoredLabels(common.OptionalList(state.BalancingIgnoredLabels)...)
+	}
+
 	if !state.ResourceLimits.IsNull() && !state.ResourceLimits.IsUnknown() {
 		resourceLimitsBuilder := cmv1.NewAutoscalerResourceLimits()
 		maxNodesTotal := state.ResourceLimits.Attributes()[maxNodesTotalAttribute].(types.Int64)
@@ -423,5 +509,45 @@ func clusterAutoscalerStateToObject(state *ClusterAutoscalerState) (*cmv1.Cluste
 		builder.ResourceLimits(resourceLimitsBuilder)
 	}
 
+	if !state.ScaleDown.IsNull() && !state.ScaleDown.IsUnknown() {
+		attributes := state.ScaleDown.Attributes()
+		scaleDownBuilder := cmv1.NewAutoscalerScaleDownConfig()
+
+		if value, ok := attributes[scaleDownEnabledAttribute].(types.Bool); ok && !value.IsNull() && !value.IsUnknown() {
+			scaleDownBuilder.Enabled(value.ValueBool())
+		}
+
+		if value, ok := knownString(attributes, scaleDownUnneededTimeAttribute); ok {
+			scaleDownBuilder.UnneededTime(value)
+		}
+
+		if value, ok := knownString(attributes, scaleDownUtilizationThresholdAttribute); ok {
+			scaleDownBuilder.UtilizationThreshold(value)
+		}
+
+		if value, ok := knownString(attributes, scaleDownDelayAfterAddAttribute); ok {
+			scaleDownBuilder.DelayAfterAdd(value)
+		}
+
+		if value, ok := knownString(attributes, scaleDownDelayAfterDeleteAttribute); ok {
+			scaleDownBuilder.DelayAfterDelete(value)
+		}
+
+		if value, ok := knownString(attributes, scaleDownDelayAfterFailureAttribute); ok {
+			scaleDownBuilder.DelayAfterFailure(value)
+		}
+
+		builder.ScaleDown(scaleDownBuilder)
+	}
+
 	return builder.Build()
+}
+
+// knownString returns the attribute value when it is set and known in the plan.
+func knownString(attributes map[string]attr.Value, name string) (string, bool) {
+	value, ok := attributes[name].(types.String)
+	if !ok || value.IsNull() || value.IsUnknown() {
+		return "", false
+	}
+	return value.ValueString(), true
 }

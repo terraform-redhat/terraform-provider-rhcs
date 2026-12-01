@@ -26,6 +26,22 @@ import (
 
 const clusterId = "123"
 
+func scaleDownValue(enabled attr.Value, unneededTime, utilizationThreshold, delayAfterAdd, delayAfterDelete,
+	delayAfterFailure attr.Value) types.Object {
+	return types.ObjectValueMust(scaleDownAttributeTypes, map[string]attr.Value{
+		scaleDownEnabledAttribute:              enabled,
+		scaleDownUnneededTimeAttribute:         unneededTime,
+		scaleDownUtilizationThresholdAttribute: utilizationThreshold,
+		scaleDownDelayAfterAddAttribute:        delayAfterAdd,
+		scaleDownDelayAfterDeleteAttribute:     delayAfterDelete,
+		scaleDownDelayAfterFailureAttribute:    delayAfterFailure,
+	})
+}
+
+func scaleDownNull() types.Object {
+	return types.ObjectNull(scaleDownAttributeTypes)
+}
+
 var _ = Describe("Cluster Autoscaler", func() {
 	Context("conversion to terraform state", func() {
 		It("successfully populates all fields", func() {
@@ -33,7 +49,16 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxPodGracePeriod(10).
 				PodPriorityThreshold(-10).
 				MaxNodeProvisionTime("1h").
-				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).Build()
+				BalancingIgnoredLabels("foo", "bar").
+				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).
+				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
+					Enabled(true).
+					UnneededTime("10m").
+					UtilizationThreshold("0.5").
+					DelayAfterAdd("1m").
+					DelayAfterDelete("2m").
+					DelayAfterFailure("3m")).
+				Build()
 			Expect(err).ToNot(HaveOccurred())
 
 			var state ClusterAutoscalerState
@@ -43,9 +68,16 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxPodGracePeriod:    types.Int64Value(10),
 				PodPriorityThreshold: types.Int64Value(-10),
 				MaxNodeProvisionTime: types.StringValue("1h"),
-				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
-					"max_nodes_total": types.Int64Value(10),
+				BalancingIgnoredLabels: types.ListValueMust(types.StringType, []attr.Value{
+					types.StringValue("foo"), types.StringValue("bar"),
 				}),
+				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
+					maxNodesTotalAttribute: types.Int64Value(10),
+				}),
+				ScaleDown: scaleDownValue(
+					types.BoolValue(true), types.StringValue("10m"), types.StringValue("0.5"),
+					types.StringValue("1m"), types.StringValue("2m"), types.StringValue("3m"),
+				),
 			}))
 		})
 
@@ -53,17 +85,26 @@ var _ = Describe("Cluster Autoscaler", func() {
 			autoscaler, err := cmv1.NewClusterAutoscaler().Build()
 			Expect(err).ToNot(HaveOccurred())
 			state := ClusterAutoscalerState{
-				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
-					"max_nodes_total": types.Int64Value(10),
+				BalancingIgnoredLabels: types.ListValueMust(types.StringType, []attr.Value{
+					types.StringValue("foo"),
 				}),
+				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
+					maxNodesTotalAttribute: types.Int64Value(10),
+				}),
+				ScaleDown: scaleDownValue(
+					types.BoolValue(false), types.StringValue("10m"), types.StringValue("0.5"),
+					types.StringValue("1m"), types.StringValue("2m"), types.StringValue("3m"),
+				),
 			}
 			Expect(populateAutoscalerState(autoscaler, clusterId, &state)).To(Succeed())
 			Expect(state).To(Equal(ClusterAutoscalerState{
-				Cluster:              types.StringValue(clusterId),
-				MaxPodGracePeriod:    types.Int64Null(),
-				PodPriorityThreshold: types.Int64Null(),
-				MaxNodeProvisionTime: types.StringNull(),
-				ResourceLimits:       types.ObjectNull(resourceLimitsAttributeTypes),
+				Cluster:                types.StringValue(clusterId),
+				MaxPodGracePeriod:      types.Int64Null(),
+				PodPriorityThreshold:   types.Int64Null(),
+				MaxNodeProvisionTime:   types.StringNull(),
+				BalancingIgnoredLabels: types.ListNull(types.StringType),
+				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
+				ScaleDown:              scaleDownNull(),
 			}))
 		})
 	})
@@ -75,9 +116,16 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxPodGracePeriod:    types.Int64Value(10),
 				PodPriorityThreshold: types.Int64Value(-10),
 				MaxNodeProvisionTime: types.StringValue("1h"),
-				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
-					"max_nodes_total": types.Int64Value(10),
+				BalancingIgnoredLabels: types.ListValueMust(types.StringType, []attr.Value{
+					types.StringValue("foo"), types.StringValue("bar"),
 				}),
+				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
+					maxNodesTotalAttribute: types.Int64Value(10),
+				}),
+				ScaleDown: scaleDownValue(
+					types.BoolValue(true), types.StringValue("10m"), types.StringValue("0.5"),
+					types.StringValue("1m"), types.StringValue("2m"), types.StringValue("3m"),
+				),
 			}
 			autoscaler, err := clusterAutoscalerStateToObject(&state)
 			Expect(err).ToNot(HaveOccurred())
@@ -85,7 +133,16 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxPodGracePeriod(10).
 				PodPriorityThreshold(-10).
 				MaxNodeProvisionTime("1h").
-				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).Build()
+				BalancingIgnoredLabels("foo", "bar").
+				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).
+				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
+					Enabled(true).
+					UnneededTime("10m").
+					UtilizationThreshold("0.5").
+					DelayAfterAdd("1m").
+					DelayAfterDelete("2m").
+					DelayAfterFailure("3m")).
+				Build()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(autoscaler).To(Equal(expected))
 		})
@@ -98,27 +155,36 @@ var _ = Describe("Cluster Autoscaler", func() {
 			Expect(autoscaler).To(Equal(expected))
 		},
 			Entry("null values", ClusterAutoscalerState{
-				MaxPodGracePeriod:    types.Int64Null(),
-				PodPriorityThreshold: types.Int64Null(),
-				MaxNodeProvisionTime: types.StringNull(),
-				ResourceLimits:       types.ObjectNull(resourceLimitsAttributeTypes),
+				MaxPodGracePeriod:      types.Int64Null(),
+				PodPriorityThreshold:   types.Int64Null(),
+				MaxNodeProvisionTime:   types.StringNull(),
+				BalancingIgnoredLabels: types.ListNull(types.StringType),
+				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
+				ScaleDown:              scaleDownNull(),
 			}),
 			Entry("unknown values", ClusterAutoscalerState{
-				MaxPodGracePeriod:    types.Int64Unknown(),
-				PodPriorityThreshold: types.Int64Unknown(),
-				MaxNodeProvisionTime: types.StringUnknown(),
-				ResourceLimits:       types.ObjectUnknown(resourceLimitsAttributeTypes),
+				MaxPodGracePeriod:      types.Int64Unknown(),
+				PodPriorityThreshold:   types.Int64Unknown(),
+				MaxNodeProvisionTime:   types.StringUnknown(),
+				BalancingIgnoredLabels: types.ListUnknown(types.StringType),
+				ResourceLimits:         types.ObjectUnknown(resourceLimitsAttributeTypes),
+				ScaleDown:              types.ObjectUnknown(scaleDownAttributeTypes),
 			}),
 		)
 
 		It("preserves explicitly configured zero values", func() {
 			autoscaler, err := clusterAutoscalerStateToObject(&ClusterAutoscalerState{
-				MaxPodGracePeriod:    types.Int64Value(0),
-				PodPriorityThreshold: types.Int64Value(0),
-				MaxNodeProvisionTime: types.StringNull(),
+				MaxPodGracePeriod:      types.Int64Value(0),
+				PodPriorityThreshold:   types.Int64Value(0),
+				MaxNodeProvisionTime:   types.StringNull(),
+				BalancingIgnoredLabels: types.ListValueMust(types.StringType, []attr.Value{}),
 				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
-					"max_nodes_total": types.Int64Value(0),
+					maxNodesTotalAttribute: types.Int64Value(0),
 				}),
+				ScaleDown: scaleDownValue(
+					types.BoolValue(false), types.StringNull(), types.StringNull(),
+					types.StringNull(), types.StringNull(), types.StringNull(),
+				),
 			})
 			Expect(err).ToNot(HaveOccurred())
 			_, exists := autoscaler.GetMaxPodGracePeriod()
@@ -127,6 +193,14 @@ var _ = Describe("Cluster Autoscaler", func() {
 			Expect(exists).To(BeTrue())
 			_, exists = autoscaler.ResourceLimits().GetMaxNodesTotal()
 			Expect(exists).To(BeTrue())
+			expectLabels, exists := autoscaler.GetBalancingIgnoredLabels()
+			Expect(exists).To(BeTrue())
+			Expect(expectLabels).To(BeEmpty())
+			enabled, exists := autoscaler.ScaleDown().GetEnabled()
+			Expect(exists).To(BeTrue())
+			Expect(enabled).To(BeFalse())
+			_, exists = autoscaler.ScaleDown().GetUnneededTime()
+			Expect(exists).To(BeFalse())
 		})
 	})
 })

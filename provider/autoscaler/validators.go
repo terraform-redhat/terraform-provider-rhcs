@@ -19,6 +19,7 @@ package autoscaler
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +55,9 @@ func StringFloatRangeValidator(desc string, min float64, max float64) validator.
 			return
 		}
 
-		if number < min || number > max {
+		// ParseFloat accepts "NaN" and "Inf"; both comparisons are false for NaN, so they
+		// must be rejected explicitly or the value reaches the API as an invalid number.
+		if math.IsNaN(number) || math.IsInf(number, 0) || number < min || number > max {
 			resp.Diagnostics.AddAttributeError(
 				req.Path,
 				"Value out of range",

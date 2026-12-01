@@ -51,6 +51,74 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			runOutput.VerifyErrorContainsSubstring("Value '1' cannot be parsed to a duration string")
 		})
 
+		It("fails if given an invalid scale down duration string", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					scale_down = {
+						unneeded_time = "1"
+					}
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Value '1' cannot be parsed to a duration string")
+		})
+
+		It("fails if the scale down utilization threshold is out of range", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					scale_down = {
+						utilization_threshold = "1.5"
+					}
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Value '1.500000' is out of range")
+		})
+
+		It("fails if the scale down utilization threshold is not finite", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					scale_down = {
+						utilization_threshold = "NaN"
+					}
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("is out of range")
+		})
+
+		It("fails if max_pod_grace_period is negative", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					max_pod_grace_period = -1
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("max_pod_grace_period value must be at least 0")
+		})
+
+		It("fails if max_nodes_total is negative", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					resource_limits = {
+						max_nodes_total = -1
+					}
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("max_nodes_total value must be at least 0")
+		})
+
 		It("fails to find a matching cluster object", func() {
 			TestServer.AppendHandlers(
 				CombineHandlers(
@@ -140,7 +208,16 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			"max_pod_grace_period": 600,
 			"pod_priority_threshold": -10,
 			"max_node_provision_time": "15m",
-			"resource_limits": {"max_nodes_total": 180}
+			"balancing_ignored_labels": ["foo"],
+			"resource_limits": {"max_nodes_total": 180},
+			"scale_down": {
+				"enabled": true,
+				"unneeded_time": "10m",
+				"utilization_threshold": "0.5",
+				"delay_after_add": "1m",
+				"delay_after_delete": "2m",
+				"delay_after_failure": "3m"
+			}
 		}`
 		const clusterOnly = `resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" { cluster = "123" }`
 
@@ -170,7 +247,12 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			Expect(actualResource["attributes"]).To(Equal(map[string]any{
 				"cluster": "123", "max_pod_grace_period": float64(600),
 				"pod_priority_threshold": float64(-10), "max_node_provision_time": "15m",
-				"resource_limits": map[string]any{"max_nodes_total": float64(180)},
+				"balancing_ignored_labels": []any{"foo"},
+				"resource_limits":          map[string]any{"max_nodes_total": float64(180)},
+				"scale_down": map[string]any{
+					"enabled": true, "unneeded_time": "10m", "utilization_threshold": "0.5",
+					"delay_after_add": "1m", "delay_after_delete": "2m", "delay_after_failure": "3m",
+				},
 			}))
 			Expect(Terraform.Run("plan", "-detailed-exitcode").ExitCode).To(BeZero())
 
@@ -188,11 +270,29 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 				max_pod_grace_period = 600
 				pod_priority_threshold = -10
 				max_node_provision_time = "15m"
+				balancing_ignored_labels = ["foo"]
 				resource_limits = { max_nodes_total = 180 }
+				scale_down = {
+					enabled = true
+					unneeded_time = "10m"
+					utilization_threshold = "0.5"
+					delay_after_add = "1m"
+					delay_after_delete = "2m"
+					delay_after_failure = "3m"
+				}
 			`, map[string]any{
 				"max_pod_grace_period": float64(600), "pod_priority_threshold": float64(-10),
-				"max_node_provision_time": "15m", "resource_limits": map[string]any{"max_nodes_total": float64(180)},
+				"max_node_provision_time":  "15m",
+				"balancing_ignored_labels": []any{"foo"},
+				"resource_limits":          map[string]any{"max_nodes_total": float64(180)},
+				"scale_down": map[string]any{
+					"enabled": true, "unneeded_time": "10m", "utilization_threshold": "0.5",
+					"delay_after_add": "1m", "delay_after_delete": "2m", "delay_after_failure": "3m",
+				},
 			}),
+			Entry("with an explicitly configured scale down subset", `
+				scale_down = { enabled = true }
+			`, map[string]any{"scale_down": map[string]any{"enabled": true}}),
 		)
 
 		DescribeTable("accepts a newly populated nested default during an update", func(resourceLimitsConfig string, patchLimits any) {
@@ -316,11 +416,13 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 
 			Expect(actualResource["attributes"]).To(Equal(
 				map[string]any{
-					"cluster":                 "123",
-					"max_pod_grace_period":    nil,
-					"pod_priority_threshold":  nil,
-					"max_node_provision_time": "1h",
-					"resource_limits":         nil,
+					"cluster":                  "123",
+					"max_pod_grace_period":     nil,
+					"pod_priority_threshold":   nil,
+					"max_node_provision_time":  "1h",
+					"balancing_ignored_labels": nil,
+					"resource_limits":          nil,
+					"scale_down":               nil,
 				},
 			))
 		})
@@ -380,11 +482,13 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 
 			Expect(actualResource["attributes"]).To(Equal(
 				map[string]any{
-					"cluster":                 "123",
-					"max_pod_grace_period":    nil,
-					"pod_priority_threshold":  nil,
-					"max_node_provision_time": "2h",
-					"resource_limits":         nil,
+					"cluster":                  "123",
+					"max_pod_grace_period":     nil,
+					"pod_priority_threshold":   nil,
+					"max_node_provision_time":  "2h",
+					"balancing_ignored_labels": nil,
+					"resource_limits":          nil,
+					"scale_down":               nil,
 				},
 			))
 		})

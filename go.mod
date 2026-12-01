@@ -19,7 +19,7 @@ require (
 	github.com/hashicorp/terraform-plugin-log v0.11.0
 	github.com/onsi/ginkgo/v2 v2.32.2
 	github.com/onsi/gomega v1.43.0
-	github.com/openshift-online/ocm-common v0.0.50
+	github.com/openshift-online/ocm-common v0.0.51
 	github.com/openshift-online/ocm-sdk-go v0.1.522
 	github.com/pkg/errors v0.9.1
 	github.com/segmentio/ksuid v1.0.4

@@ -50,6 +50,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				PodPriorityThreshold(-10).
 				MaxNodeProvisionTime("1h").
 				BalancingIgnoredLabels("foo", "bar").
+				Expanders("Priority", "LeastWaste").
 				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).
 				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
 					Enabled(true).
@@ -70,6 +71,9 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxNodeProvisionTime: types.StringValue("1h"),
 				BalancingIgnoredLabels: types.ListValueMust(types.StringType, []attr.Value{
 					types.StringValue("foo"), types.StringValue("bar"),
+				}),
+				Expanders: types.ListValueMust(types.StringType, []attr.Value{
+					types.StringValue("Priority"), types.StringValue("LeastWaste"),
 				}),
 				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
 					maxNodesTotalAttribute: types.Int64Value(10),
@@ -103,6 +107,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				PodPriorityThreshold:   types.Int64Null(),
 				MaxNodeProvisionTime:   types.StringNull(),
 				BalancingIgnoredLabels: types.ListNull(types.StringType),
+				Expanders:              types.ListNull(types.StringType),
 				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
 				ScaleDown:              scaleDownNull(),
 			}))
@@ -119,6 +124,9 @@ var _ = Describe("Cluster Autoscaler", func() {
 				BalancingIgnoredLabels: types.ListValueMust(types.StringType, []attr.Value{
 					types.StringValue("foo"), types.StringValue("bar"),
 				}),
+				Expanders: types.ListValueMust(types.StringType, []attr.Value{
+					types.StringValue("Priority"), types.StringValue("LeastWaste"),
+				}),
 				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
 					maxNodesTotalAttribute: types.Int64Value(10),
 				}),
@@ -134,6 +142,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				PodPriorityThreshold(-10).
 				MaxNodeProvisionTime("1h").
 				BalancingIgnoredLabels("foo", "bar").
+				Expanders("Priority", "LeastWaste").
 				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).
 				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
 					Enabled(true).
@@ -159,6 +168,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				PodPriorityThreshold:   types.Int64Null(),
 				MaxNodeProvisionTime:   types.StringNull(),
 				BalancingIgnoredLabels: types.ListNull(types.StringType),
+				Expanders:              types.ListNull(types.StringType),
 				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
 				ScaleDown:              scaleDownNull(),
 			}),
@@ -167,6 +177,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				PodPriorityThreshold:   types.Int64Unknown(),
 				MaxNodeProvisionTime:   types.StringUnknown(),
 				BalancingIgnoredLabels: types.ListUnknown(types.StringType),
+				Expanders:              types.ListUnknown(types.StringType),
 				ResourceLimits:         types.ObjectUnknown(resourceLimitsAttributeTypes),
 				ScaleDown:              types.ObjectUnknown(scaleDownAttributeTypes),
 			}),

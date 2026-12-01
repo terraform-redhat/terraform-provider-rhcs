@@ -27,6 +27,23 @@ import (
 	. "github.com/terraform-redhat/terraform-provider-rhcs/subsystem/framework"
 )
 
+func autoscalerAttributes(overrides map[string]any) map[string]any {
+	attributes := map[string]any{
+		"cluster":                  "123",
+		"max_pod_grace_period":     nil,
+		"pod_priority_threshold":   nil,
+		"max_node_provision_time":  nil,
+		"balancing_ignored_labels": nil,
+		"expanders":                nil,
+		"resource_limits":          nil,
+		"scale_down":               nil,
+	}
+	for name, value := range overrides {
+		attributes[name] = value
+	}
+	return attributes
+}
+
 var _ = Describe("Hcp Cluster Autoscaler", func() {
 	Context("creation", func() {
 		It("fails if cluster ID is empty", func() {
@@ -63,6 +80,54 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			runOutput := Terraform.Apply()
 			Expect(runOutput.ExitCode).ToNot(BeZero())
 			runOutput.VerifyErrorContainsSubstring("Value '1' cannot be parsed to a duration string")
+		})
+
+		It("fails if an expander is not an allowed value", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					expanders = ["priority"]
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("must be one of")
+		})
+
+		It("fails if an expander is repeated", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					expanders = ["Priority", "Priority"]
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Duplicate List Value")
+		})
+
+		It("fails if Random is not the last expander", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					expanders = ["Random", "Priority"]
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("must be the last entry")
+		})
+
+		It("fails if there are more than three expanders", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					expanders = ["Priority", "LeastWaste", "Random", "Priority"]
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("at least 1 elements and at most 3 elements")
 		})
 
 		It("fails if the scale down utilization threshold is out of range", func() {
@@ -209,6 +274,7 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			"pod_priority_threshold": -10,
 			"max_node_provision_time": "15m",
 			"balancing_ignored_labels": ["foo"],
+			"expanders": ["Priority", "LeastWaste"],
 			"resource_limits": {"max_nodes_total": 180},
 			"scale_down": {
 				"enabled": true,
@@ -244,16 +310,17 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			}`)
 			Expect(Terraform.Apply().ExitCode).To(BeZero())
 			actualResource := Terraform.Resource("rhcs_hcp_cluster_autoscaler", "cluster_autoscaler").(map[string]any)
-			Expect(actualResource["attributes"]).To(Equal(map[string]any{
-				"cluster": "123", "max_pod_grace_period": float64(600),
-				"pod_priority_threshold": float64(-10), "max_node_provision_time": "15m",
+			Expect(actualResource["attributes"]).To(Equal(autoscalerAttributes(map[string]any{
+				"max_pod_grace_period": float64(600), "pod_priority_threshold": float64(-10),
+				"max_node_provision_time":  "15m",
 				"balancing_ignored_labels": []any{"foo"},
+				"expanders":                []any{"Priority", "LeastWaste"},
 				"resource_limits":          map[string]any{"max_nodes_total": float64(180)},
 				"scale_down": map[string]any{
 					"enabled": true, "unneeded_time": "10m", "utilization_threshold": "0.5",
 					"delay_after_add": "1m", "delay_after_delete": "2m", "delay_after_failure": "3m",
 				},
-			}))
+			})))
 			Expect(Terraform.Run("plan", "-detailed-exitcode").ExitCode).To(BeZero())
 
 			By("retaining remote values when configuration is removed, not resetting them")
@@ -271,6 +338,7 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 				pod_priority_threshold = -10
 				max_node_provision_time = "15m"
 				balancing_ignored_labels = ["foo"]
+				expanders = ["Priority", "LeastWaste"]
 				resource_limits = { max_nodes_total = 180 }
 				scale_down = {
 					enabled = true
@@ -284,6 +352,7 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 				"max_pod_grace_period": float64(600), "pod_priority_threshold": float64(-10),
 				"max_node_provision_time":  "15m",
 				"balancing_ignored_labels": []any{"foo"},
+				"expanders":                []any{"Priority", "LeastWaste"},
 				"resource_limits":          map[string]any{"max_nodes_total": float64(180)},
 				"scale_down": map[string]any{
 					"enabled": true, "unneeded_time": "10m", "utilization_threshold": "0.5",
@@ -415,15 +484,7 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			Expect(ok).To(BeTrue(), "Type conversion failed for the received resource state")
 
 			Expect(actualResource["attributes"]).To(Equal(
-				map[string]any{
-					"cluster":                  "123",
-					"max_pod_grace_period":     nil,
-					"pod_priority_threshold":   nil,
-					"max_node_provision_time":  "1h",
-					"balancing_ignored_labels": nil,
-					"resource_limits":          nil,
-					"scale_down":               nil,
-				},
+				autoscalerAttributes(map[string]any{"max_node_provision_time": "1h"}),
 			))
 		})
 	})
@@ -481,15 +542,7 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			Expect(ok).To(BeTrue(), "Type conversion failed for the received resource state")
 
 			Expect(actualResource["attributes"]).To(Equal(
-				map[string]any{
-					"cluster":                  "123",
-					"max_pod_grace_period":     nil,
-					"pod_priority_threshold":   nil,
-					"max_node_provision_time":  "2h",
-					"balancing_ignored_labels": nil,
-					"resource_limits":          nil,
-					"scale_down":               nil,
-				},
+				autoscalerAttributes(map[string]any{"max_node_provision_time": "2h"}),
 			))
 		})
 	})

@@ -27,6 +27,7 @@ type ClusterAutoscalerState struct {
 	PodPriorityThreshold   types.Int64  `tfsdk:"pod_priority_threshold"`
 	MaxNodeProvisionTime   types.String `tfsdk:"max_node_provision_time"`
 	BalancingIgnoredLabels types.List   `tfsdk:"balancing_ignored_labels"`
+	Expanders              types.List   `tfsdk:"expanders"`
 	ResourceLimits         types.Object `tfsdk:"resource_limits"`
 	ScaleDown              types.Object `tfsdk:"scale_down"`
 }

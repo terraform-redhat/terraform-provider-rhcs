@@ -99,6 +99,34 @@ func RangeValidator(desc string) validator.Object {
 		})
 }
 
+// ExpandersOrderValidator rejects a list where Random is not the last strategy. Random
+// resolves all remaining ties, so the API requires it last when it is combined with others.
+func ExpandersOrderValidator(desc string) validator.List {
+	return attrvalidators.NewListValidator(desc, func(
+		ctx context.Context, req validator.ListRequest, resp *validator.ListResponse,
+	) {
+		if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+			return
+		}
+
+		var values []types.String
+		resp.Diagnostics.Append(req.ConfigValue.ElementsAs(ctx, &values, false)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		for index, value := range values {
+			if value.ValueString() == "Random" && index != len(values)-1 {
+				resp.Diagnostics.AddAttributeError(
+					req.Path,
+					"Invalid expander order",
+					"Expander 'Random' resolves all remaining ties and must be the last entry",
+				)
+			}
+		}
+	})
+}
+
 func PositiveDurationStringValidator(desc string) validator.String {
 	return attrvalidators.NewStringValidator(desc, func(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
 		attribute := &types.String{}

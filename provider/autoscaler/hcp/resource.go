@@ -23,6 +23,7 @@ import (
 	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -111,6 +112,24 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 				ElementType: types.StringType,
 				Optional:    true,
 				Computed:    true,
+			},
+			"expanders": schema.ListAttribute{
+				Description: "Ordered list of expander strategies. Order is significant; cluster-autoscaler applies " +
+					"them in the order given. One to three entries, no duplicates. Allowed values are " +
+					"`Priority`, `LeastWaste` and `Random`; `Random` resolves all remaining ties and must be " +
+					"the last entry when combined. An empty list is rejected, so a configured list cannot be " +
+					"removed; removing the attribute retains the current value.",
+				ElementType: types.StringType,
+				Optional:    true,
+				Computed:    true,
+				Validators: []validator.List{
+					listvalidator.SizeBetween(1, 3),
+					listvalidator.UniqueValues(),
+					autoscaler.ExpandersOrderValidator("expanders order validation"),
+					listvalidator.ValueStringsAre(
+						stringvalidator.OneOf("Priority", "LeastWaste", "Random"),
+					),
+				},
 			},
 			"resource_limits": schema.SingleNestedAttribute{
 				Description: "Constraints of autoscaling resources.",
@@ -449,6 +468,16 @@ func populateAutoscalerState(object *cmv1.ClusterAutoscaler, clusterId string, s
 		state.BalancingIgnoredLabels = types.ListNull(types.StringType)
 	}
 
+	if value, exists := object.GetExpanders(); exists {
+		list, err := common.StringArrayToList(value)
+		if err != nil {
+			return err
+		}
+		state.Expanders = list
+	} else {
+		state.Expanders = types.ListNull(types.StringType)
+	}
+
 	state.ResourceLimits = types.ObjectNull(resourceLimitsAttributeTypes)
 	if object.ResourceLimits() != nil {
 		maxNodesTotal := types.Int64Null()
@@ -497,6 +526,10 @@ func clusterAutoscalerStateToObject(state *ClusterAutoscalerState) (*cmv1.Cluste
 
 	if !state.BalancingIgnoredLabels.IsNull() && !state.BalancingIgnoredLabels.IsUnknown() {
 		builder.BalancingIgnoredLabels(common.OptionalList(state.BalancingIgnoredLabels)...)
+	}
+
+	if !state.Expanders.IsNull() && !state.Expanders.IsUnknown() {
+		builder.Expanders(common.OptionalList(state.Expanders)...)
 	}
 
 	if !state.ResourceLimits.IsNull() && !state.ResourceLimits.IsUnknown() {

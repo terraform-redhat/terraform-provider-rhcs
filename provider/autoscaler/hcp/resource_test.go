@@ -204,6 +204,103 @@ var _ = Describe("Cluster Autoscaler", func() {
 			}),
 		)
 
+		It("emits only the enabled flag when scale down is disabled", func() {
+			autoscaler, err := clusterAutoscalerStateToObject(&ClusterAutoscalerState{
+				ScaleDown: scaleDownValue(
+					types.BoolValue(false), types.StringNull(), types.StringNull(),
+					types.StringNull(), types.StringNull(), types.StringNull(),
+				),
+			})
+			Expect(err).ToNot(HaveOccurred())
+			expected, err := cmv1.NewClusterAutoscaler().
+				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().Enabled(false)).
+				Build()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(autoscaler).To(Equal(expected))
+		})
+
+		DescribeTable("rejects other scale down settings when scale down is disabled",
+			func(unneededTime, utilizationThreshold, delayAfterAdd, delayAfterDelete, delayAfterFailure attr.Value, name string) {
+				_, err := clusterAutoscalerStateToObject(&ClusterAutoscalerState{
+					ScaleDown: scaleDownValue(
+						types.BoolValue(false), unneededTime, utilizationThreshold,
+						delayAfterAdd, delayAfterDelete, delayAfterFailure,
+					),
+				})
+				Expect(err).To(MatchError(
+					"scale down cannot be disabled while " + name + " is set: " +
+						"remove scale_down." + name + " from configuration",
+				))
+			},
+			Entry("unneeded_time", types.StringValue("10m"), types.StringNull(),
+				types.StringNull(), types.StringNull(), types.StringNull(), "unneeded_time"),
+			Entry("utilization_threshold", types.StringNull(), types.StringValue("0.5"),
+				types.StringNull(), types.StringNull(), types.StringNull(), "utilization_threshold"),
+			Entry("delay_after_add", types.StringNull(), types.StringNull(),
+				types.StringValue("1m"), types.StringNull(), types.StringNull(), "delay_after_add"),
+			Entry("delay_after_delete", types.StringNull(), types.StringNull(),
+				types.StringNull(), types.StringValue("2m"), types.StringNull(), "delay_after_delete"),
+			Entry("delay_after_failure", types.StringNull(), types.StringNull(),
+				types.StringNull(), types.StringNull(), types.StringValue("3m"), "delay_after_failure"),
+		)
+
+		It("ignores unknown scale down settings when scale down is disabled", func() {
+			autoscaler, err := clusterAutoscalerStateToObject(&ClusterAutoscalerState{
+				ScaleDown: scaleDownValue(
+					types.BoolValue(false), types.StringUnknown(), types.StringUnknown(),
+					types.StringUnknown(), types.StringUnknown(), types.StringUnknown(),
+				),
+			})
+			Expect(err).ToNot(HaveOccurred())
+			expected, err := cmv1.NewClusterAutoscaler().
+				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().Enabled(false)).
+				Build()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(autoscaler).To(Equal(expected))
+		})
+
+		It("sends only the known scale down settings when enabled", func() {
+			autoscaler, err := clusterAutoscalerStateToObject(&ClusterAutoscalerState{
+				ScaleDown: scaleDownValue(
+					types.BoolValue(true), types.StringValue("10m"), types.StringNull(),
+					types.StringNull(), types.StringNull(), types.StringNull(),
+				),
+			})
+			Expect(err).ToNot(HaveOccurred())
+			expected, err := cmv1.NewClusterAutoscaler().
+				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
+					Enabled(true).
+					UnneededTime("10m")).
+				Build()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(autoscaler).To(Equal(expected))
+		})
+
+		It("inherits a disabled scale down from state when configuration omits it", func() {
+			plan := ClusterAutoscalerState{
+				ScaleDown: scaleDownValue(
+					types.BoolNull(), types.StringValue("10m"), types.StringNull(),
+					types.StringNull(), types.StringNull(), types.StringNull(),
+				),
+			}
+			state := ClusterAutoscalerState{
+				ScaleDown: scaleDownValue(
+					types.BoolValue(false), types.StringValue("10m"), types.StringNull(),
+					types.StringNull(), types.StringNull(), types.StringNull(),
+				),
+			}
+
+			resolveScaleDownEnabled(&plan, &state)
+
+			enabled := plan.ScaleDown.Attributes()[scaleDownEnabledAttribute].(types.Bool)
+			Expect(enabled).To(Equal(types.BoolValue(false)))
+			_, err := clusterAutoscalerStateToObject(&plan)
+			Expect(err).To(MatchError(
+				"scale down cannot be disabled while unneeded_time is set: " +
+					"remove scale_down.unneeded_time from configuration",
+			))
+		})
+
 		It("preserves explicitly configured zero values", func() {
 			autoscaler, err := clusterAutoscalerStateToObject(&ClusterAutoscalerState{
 				MaxPodGracePeriod:      types.Int64Value(0),

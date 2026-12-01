@@ -183,9 +183,11 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 				},
 			},
 			"scale_down": schema.SingleNestedAttribute{
-				Description: "Configuration of scale down operation.",
-				Optional:    true,
-				Computed:    true,
+				Description: "Configuration of scale down operation. When `enabled` is false the " +
+					"other scale down settings cannot be applied; Clusters Service rejects them " +
+					"alongside a disabled autoscaler, so they must be removed from configuration.",
+				Optional: true,
+				Computed: true,
 				Attributes: map[string]schema.Attribute{
 					scaleDownEnabledAttribute: schema.BoolAttribute{
 						Description: "Should cluster-autoscaler scale down the cluster.",
@@ -256,25 +258,27 @@ func (r *ClusterAutoscalerResource) Create(ctx context.Context, request resource
 		return
 	}
 
-	// Wait till the cluster is ready:
-	_, err := r.clusterWait.WaitForClusterToBeReady(ctx, plan.Cluster.ValueString(), 60)
-	if err != nil {
-		response.Diagnostics.AddError(
-			"Cannot poll cluster state",
-			fmt.Sprintf(
-				"Cannot poll state of cluster with identifier '%s': %v",
-				plan.Cluster.ValueString(), err,
-			),
-		)
-		return
-	}
-
+	// Build before waiting: the builder is where the scale down contradiction is
+	// detected, and a configuration error must not cost the cluster readiness wait.
 	autoscaler, err := clusterAutoscalerStateToObject(plan)
 	if err != nil {
 		response.Diagnostics.AddError(
 			"Failed building cluster autoscaler",
 			fmt.Sprintf(
 				"Failed building autoscaler for cluster '%s': %v",
+				plan.Cluster.ValueString(), err,
+			),
+		)
+		return
+	}
+
+	// Wait till the cluster is ready:
+	_, err = r.clusterWait.WaitForClusterToBeReady(ctx, plan.Cluster.ValueString(), 60)
+	if err != nil {
+		response.Diagnostics.AddError(
+			"Cannot poll cluster state",
+			fmt.Sprintf(
+				"Cannot poll state of cluster with identifier '%s': %v",
 				plan.Cluster.ValueString(), err,
 			),
 		)
@@ -378,6 +382,8 @@ func (r *ClusterAutoscalerResource) Update(ctx context.Context, request resource
 	if response.Diagnostics.HasError() {
 		return
 	}
+
+	resolveScaleDownEnabled(plan, state)
 
 	_, err := r.collection.Cluster(plan.Cluster.ValueString()).Autoscaler().Get().SendContext(ctx)
 
@@ -604,34 +610,81 @@ func clusterAutoscalerStateToObject(state *ClusterAutoscalerState) (*cmv1.Cluste
 		attributes := state.ScaleDown.Attributes()
 		scaleDownBuilder := cmv1.NewAutoscalerScaleDownConfig()
 
+		disabled := false
 		if value, ok := attributes[scaleDownEnabledAttribute].(types.Bool); ok && !value.IsNull() && !value.IsUnknown() {
 			scaleDownBuilder.Enabled(value.ValueBool())
+			disabled = !value.ValueBool()
 		}
 
-		if value, ok := knownString(attributes, scaleDownUnneededTimeAttribute); ok {
-			scaleDownBuilder.UnneededTime(value)
-		}
+		if disabled {
+			// CS maps enabled=false to HyperShift's ScaleUpOnly, where a scaleDown block is
+			// forbidden: sending another subfield returns 400. Clear it in the configuration.
+			for _, name := range []string{
+				scaleDownUnneededTimeAttribute,
+				scaleDownUtilizationThresholdAttribute,
+				scaleDownDelayAfterAddAttribute,
+				scaleDownDelayAfterDeleteAttribute,
+				scaleDownDelayAfterFailureAttribute,
+			} {
+				if _, ok := knownString(attributes, name); ok {
+					return nil, fmt.Errorf("scale down cannot be disabled while %s is set: "+
+						"remove scale_down.%s from configuration", name, name)
+				}
+			}
+		} else {
+			if value, ok := knownString(attributes, scaleDownUnneededTimeAttribute); ok {
+				scaleDownBuilder.UnneededTime(value)
+			}
 
-		if value, ok := knownString(attributes, scaleDownUtilizationThresholdAttribute); ok {
-			scaleDownBuilder.UtilizationThreshold(value)
-		}
+			if value, ok := knownString(attributes, scaleDownUtilizationThresholdAttribute); ok {
+				scaleDownBuilder.UtilizationThreshold(value)
+			}
 
-		if value, ok := knownString(attributes, scaleDownDelayAfterAddAttribute); ok {
-			scaleDownBuilder.DelayAfterAdd(value)
-		}
+			if value, ok := knownString(attributes, scaleDownDelayAfterAddAttribute); ok {
+				scaleDownBuilder.DelayAfterAdd(value)
+			}
 
-		if value, ok := knownString(attributes, scaleDownDelayAfterDeleteAttribute); ok {
-			scaleDownBuilder.DelayAfterDelete(value)
-		}
+			if value, ok := knownString(attributes, scaleDownDelayAfterDeleteAttribute); ok {
+				scaleDownBuilder.DelayAfterDelete(value)
+			}
 
-		if value, ok := knownString(attributes, scaleDownDelayAfterFailureAttribute); ok {
-			scaleDownBuilder.DelayAfterFailure(value)
+			if value, ok := knownString(attributes, scaleDownDelayAfterFailureAttribute); ok {
+				scaleDownBuilder.DelayAfterFailure(value)
+			}
 		}
 
 		builder.ScaleDown(scaleDownBuilder)
 	}
 
 	return builder.Build()
+}
+
+// resolveScaleDownEnabled copies the current enabled value into the plan when configuration
+// omits it. Clusters Service rejects a scaleDown block while the autoscaler is scale-up-only,
+// so sending the other subfields without the flag would fail even though the plan is unknown.
+func resolveScaleDownEnabled(plan, state *ClusterAutoscalerState) {
+	if plan.ScaleDown.IsNull() || plan.ScaleDown.IsUnknown() ||
+		state.ScaleDown.IsNull() || state.ScaleDown.IsUnknown() {
+		return
+	}
+
+	planned := plan.ScaleDown.Attributes()
+	if value, ok := planned[scaleDownEnabledAttribute].(types.Bool); !ok ||
+		(!value.IsNull() && !value.IsUnknown()) {
+		return
+	}
+
+	stateEnabled, ok := state.ScaleDown.Attributes()[scaleDownEnabledAttribute].(types.Bool)
+	if !ok || stateEnabled.IsNull() || stateEnabled.IsUnknown() {
+		return
+	}
+
+	attributes := make(map[string]attr.Value, len(planned))
+	for name, value := range planned {
+		attributes[name] = value
+	}
+	attributes[scaleDownEnabledAttribute] = stateEnabled
+	plan.ScaleDown = types.ObjectValueMust(scaleDownAttributeTypes, attributes)
 }
 
 // knownString returns the attribute value when it is set and known in the plan.

@@ -79,7 +79,7 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
 - `max_pod_grace_period` (Number) Gives pods graceful termination time before scaling down.
 - `pod_priority_threshold` (Number) To allow users to schedule 'best-effort' pods, which shouldn't trigger Cluster Autoscaler actions, but only run when there are spare resources available.
 - `resource_limits` (Attributes) Constraints of autoscaling resources. (see [below for nested schema](#nestedatt--resource_limits))
-- `scale_down` (Attributes) Configuration of scale down operation. (see [below for nested schema](#nestedatt--scale_down))
+- `scale_down` (Attributes) Configuration of scale down operation. When `enabled` is false the other scale down settings cannot be applied; Clusters Service rejects them alongside a disabled autoscaler, so they must be removed from configuration. (see [below for nested schema](#nestedatt--scale_down))
 
 <a id="nestedatt--resource_limits"></a>
 ### Nested Schema for `resource_limits`

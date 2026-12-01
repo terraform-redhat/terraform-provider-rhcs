@@ -392,6 +392,135 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 		})
 	})
 
+	Context("sparse scale down PATCH", func() {
+		BeforeEach(func() {
+			TestServer.RouteToHandler(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123/autoscaler",
+				RespondWithJSON(http.StatusOK, `{"kind":"ClusterAutoscaler","scale_down":{"enabled":false}}`))
+		})
+
+		It("applies a disabled scale down without other scale down fields", func() {
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123"),
+					RespondWithJSON(http.StatusOK, `{"id":"123","state":"ready"}`),
+				),
+				CombineHandlers(
+					VerifyRequest(http.MethodPatch, "/api/clusters_mgmt/v1/clusters/123/autoscaler"),
+					VerifyJQ("del(.kind)", map[string]any{
+						"scale_down": map[string]any{"enabled": false},
+					}),
+					RespondWithJSON(http.StatusOK, `{"kind":"ClusterAutoscaler","scale_down":{"enabled":false}}`),
+				),
+			)
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					scale_down = {
+						enabled = false
+					}
+				}
+			`)
+			Expect(Terraform.Apply().ExitCode).To(BeZero())
+			Expect(Terraform.Run("plan", "-detailed-exitcode").ExitCode).To(BeZero())
+		})
+
+		It("rejects other scale down settings when the disabled state is inherited", func() {
+			Terraform.Source(`resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" { cluster = "123" }`)
+			Expect(Terraform.Import("rhcs_hcp_cluster_autoscaler.cluster_autoscaler", "123").ExitCode).To(BeZero())
+
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					scale_down = {
+						unneeded_time = "10m"
+					}
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("scale down cannot be disabled while unneeded_time is set")
+		})
+
+		It("rejects other scale down settings while disabled", func() {
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123"),
+					RespondWithJSON(http.StatusOK, `{"id":"123","state":"ready"}`),
+				),
+			)
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					scale_down = {
+						enabled       = false
+						unneeded_time = "10m"
+					}
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("scale down cannot be disabled while unneeded_time is set")
+		})
+
+		It("sends only the enabled flag when a configured scale down is turned off", func() {
+			TestServer.RouteToHandler(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123/autoscaler",
+				RespondWithJSON(http.StatusOK,
+					`{"kind":"ClusterAutoscaler","scale_down":{"enabled":true,"unneeded_time":"10m"}}`))
+
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					scale_down = {
+						enabled       = true
+						unneeded_time = "10m"
+					}
+				}
+			`)
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123"),
+					RespondWithJSON(http.StatusOK, `{"id":"123","state":"ready"}`),
+				),
+				CombineHandlers(
+					VerifyRequest(http.MethodPatch, "/api/clusters_mgmt/v1/clusters/123/autoscaler"),
+					VerifyJQ("del(.kind)", map[string]any{
+						"scale_down": map[string]any{"enabled": true, "unneeded_time": "10m"},
+					}),
+					RespondWithJSON(http.StatusOK,
+						`{"kind":"ClusterAutoscaler","scale_down":{"enabled":true,"unneeded_time":"10m"}}`),
+				),
+			)
+			Expect(Terraform.Apply().ExitCode).To(BeZero())
+
+			// Turning scale down off must not inherit the subfield from state: only the enabled
+			// flag goes on the wire, so the API clears the rest of the block.
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					scale_down = {
+						enabled = false
+					}
+				}
+			`)
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodPatch, "/api/clusters_mgmt/v1/clusters/123/autoscaler"),
+					VerifyJQ("del(.kind)", map[string]any{
+						"scale_down": map[string]any{"enabled": false},
+					}),
+					RespondWithJSON(http.StatusOK,
+						`{"kind":"ClusterAutoscaler","scale_down":{"enabled":false}}`),
+				),
+			)
+			Expect(Terraform.Apply().ExitCode).To(BeZero())
+
+			attributes := Terraform.Resource("rhcs_hcp_cluster_autoscaler", "cluster_autoscaler").(map[string]any)["attributes"].(map[string]any)
+			scaleDown := attributes["scale_down"].(map[string]any)
+			Expect(scaleDown["enabled"]).To(BeFalse())
+			Expect(scaleDown["unneeded_time"]).To(BeNil())
+		})
+	})
+
 	Context("backend defaults", func() {
 		const autoscaler = `{
 			"kind": "ClusterAutoscaler",

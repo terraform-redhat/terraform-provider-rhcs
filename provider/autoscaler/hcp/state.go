@@ -29,6 +29,8 @@ type ClusterAutoscalerState struct {
 	BalancingIgnoredLabels types.List   `tfsdk:"balancing_ignored_labels"`
 	Expanders              types.List   `tfsdk:"expanders"`
 	MaxFreeDifferenceRatio types.String `tfsdk:"max_free_difference_ratio"`
+	KubeClientQPS          types.Int64  `tfsdk:"kube_client_qps"`
+	KubeClientBurst        types.Int64  `tfsdk:"kube_client_burst"`
 	ResourceLimits         types.Object `tfsdk:"resource_limits"`
 	ScaleDown              types.Object `tfsdk:"scale_down"`
 }

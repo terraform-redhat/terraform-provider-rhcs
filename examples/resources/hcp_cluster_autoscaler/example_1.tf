@@ -7,6 +7,8 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
   balancing_ignored_labels  = ["topology.ebs.csi.aws.com/zone"]
   expanders                 = ["Priority", "LeastWaste"]
   max_free_difference_ratio = "0.1"
+  kube_client_qps           = 50
+  kube_client_burst         = 100
 
   resource_limits = {
     max_nodes_total = 5

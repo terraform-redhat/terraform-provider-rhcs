@@ -36,6 +36,8 @@ func autoscalerAttributes(overrides map[string]any) map[string]any {
 		"balancing_ignored_labels":  nil,
 		"expanders":                 nil,
 		"max_free_difference_ratio": nil,
+		"kube_client_qps":           nil,
+		"kube_client_burst":         nil,
 		"resource_limits":           nil,
 		"scale_down":                nil,
 	}
@@ -129,6 +131,54 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			runOutput := Terraform.Apply()
 			Expect(runOutput.ExitCode).ToNot(BeZero())
 			runOutput.VerifyErrorContainsSubstring("at least 1 elements and at most 3 elements")
+		})
+
+		It("fails if kube_client_qps is out of range", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					kube_client_qps = 1001
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Attribute kube_client_qps value must be between -1 and 1000")
+		})
+
+		It("fails if kube_client_qps is below minus one", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					kube_client_qps = -2
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Attribute kube_client_qps value must be between -1 and 1000")
+		})
+
+		It("fails if kube_client_burst is below one", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					kube_client_burst = 0
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Attribute kube_client_burst value must be between 1 and 2000")
+		})
+
+		It("fails if kube_client_burst is above 2000", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					kube_client_burst = 2001
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Attribute kube_client_burst value must be between 1 and 2000")
 		})
 
 		It("fails if the max free difference ratio is out of range", func() {
@@ -351,6 +401,8 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			"balancing_ignored_labels": ["foo"],
 			"expanders": ["Priority", "LeastWaste"],
 			"max_free_difference_ratio": "0.1",
+			"kube_client_qps": 200,
+			"kube_client_burst": 300,
 			"resource_limits": {"max_nodes_total": 180},
 			"scale_down": {
 				"enabled": true,
@@ -392,6 +444,8 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 				"balancing_ignored_labels":  []any{"foo"},
 				"expanders":                 []any{"Priority", "LeastWaste"},
 				"max_free_difference_ratio": "0.1",
+				"kube_client_qps":           float64(200),
+				"kube_client_burst":         float64(300),
 				"resource_limits":           map[string]any{"max_nodes_total": float64(180)},
 				"scale_down": map[string]any{
 					"enabled": true, "unneeded_time": "10m", "utilization_threshold": "0.5",
@@ -417,6 +471,8 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 				balancing_ignored_labels = ["foo"]
 				expanders = ["Priority", "LeastWaste"]
 				max_free_difference_ratio = "0.1"
+				kube_client_qps = 200
+				kube_client_burst = 300
 				resource_limits = { max_nodes_total = 180 }
 				scale_down = {
 					enabled = true
@@ -432,6 +488,8 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 				"balancing_ignored_labels":  []any{"foo"},
 				"expanders":                 []any{"Priority", "LeastWaste"},
 				"max_free_difference_ratio": "0.1",
+				"kube_client_qps":           float64(200),
+				"kube_client_burst":         float64(300),
 				"resource_limits":           map[string]any{"max_nodes_total": float64(180)},
 				"scale_down": map[string]any{
 					"enabled": true, "unneeded_time": "10m", "utilization_threshold": "0.5",

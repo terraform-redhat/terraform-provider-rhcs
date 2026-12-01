@@ -52,6 +52,8 @@ var _ = Describe("Cluster Autoscaler", func() {
 				BalancingIgnoredLabels("foo", "bar").
 				Expanders("Priority", "LeastWaste").
 				MaxFreeDifferenceRatio("0.1").
+				KubeClientQPS(-1).
+				KubeClientBurst(500).
 				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).
 				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
 					Enabled(true).
@@ -77,6 +79,8 @@ var _ = Describe("Cluster Autoscaler", func() {
 					types.StringValue("Priority"), types.StringValue("LeastWaste"),
 				}),
 				MaxFreeDifferenceRatio: types.StringValue("0.1"),
+				KubeClientQPS:          types.Int64Value(-1),
+				KubeClientBurst:        types.Int64Value(500),
 				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
 					maxNodesTotalAttribute: types.Int64Value(10),
 				}),
@@ -111,6 +115,8 @@ var _ = Describe("Cluster Autoscaler", func() {
 				BalancingIgnoredLabels: types.ListNull(types.StringType),
 				Expanders:              types.ListNull(types.StringType),
 				MaxFreeDifferenceRatio: types.StringNull(),
+				KubeClientQPS:          types.Int64Null(),
+				KubeClientBurst:        types.Int64Null(),
 				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
 				ScaleDown:              scaleDownNull(),
 			}))
@@ -131,6 +137,8 @@ var _ = Describe("Cluster Autoscaler", func() {
 					types.StringValue("Priority"), types.StringValue("LeastWaste"),
 				}),
 				MaxFreeDifferenceRatio: types.StringValue("0.1"),
+				KubeClientQPS:          types.Int64Value(-1),
+				KubeClientBurst:        types.Int64Value(500),
 				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
 					maxNodesTotalAttribute: types.Int64Value(10),
 				}),
@@ -148,6 +156,8 @@ var _ = Describe("Cluster Autoscaler", func() {
 				BalancingIgnoredLabels("foo", "bar").
 				Expanders("Priority", "LeastWaste").
 				MaxFreeDifferenceRatio("0.1").
+				KubeClientQPS(-1).
+				KubeClientBurst(500).
 				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).
 				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
 					Enabled(true).
@@ -175,6 +185,8 @@ var _ = Describe("Cluster Autoscaler", func() {
 				BalancingIgnoredLabels: types.ListNull(types.StringType),
 				Expanders:              types.ListNull(types.StringType),
 				MaxFreeDifferenceRatio: types.StringNull(),
+				KubeClientQPS:          types.Int64Null(),
+				KubeClientBurst:        types.Int64Null(),
 				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
 				ScaleDown:              scaleDownNull(),
 			}),
@@ -185,6 +197,8 @@ var _ = Describe("Cluster Autoscaler", func() {
 				BalancingIgnoredLabels: types.ListUnknown(types.StringType),
 				Expanders:              types.ListUnknown(types.StringType),
 				MaxFreeDifferenceRatio: types.StringUnknown(),
+				KubeClientQPS:          types.Int64Unknown(),
+				KubeClientBurst:        types.Int64Unknown(),
 				ResourceLimits:         types.ObjectUnknown(resourceLimitsAttributeTypes),
 				ScaleDown:              types.ObjectUnknown(scaleDownAttributeTypes),
 			}),

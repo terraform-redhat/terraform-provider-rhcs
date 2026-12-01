@@ -43,6 +43,8 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
   balancing_ignored_labels  = ["topology.ebs.csi.aws.com/zone"]
   expanders                 = ["Priority", "LeastWaste"]
   max_free_difference_ratio = "0.1"
+  kube_client_qps           = 50
+  kube_client_burst         = 100
 
   resource_limits = {
     max_nodes_total = 5
@@ -70,6 +72,8 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
 
 - `balancing_ignored_labels` (List of String) This option specifies labels that cluster autoscaler should ignore when considering node group similarity. For example, if you have nodes with 'topology.ebs.csi.aws.com/zone' label, you can add name of this label here to prevent cluster autoscaler from splitting nodes into different node groups based on its value.
 - `expanders` (List of String) Ordered list of expander strategies. Order is significant; cluster-autoscaler applies them in the order given. One to three entries, no duplicates. Allowed values are `Priority`, `LeastWaste` and `Random`; `Random` resolves all remaining ties and must be the last entry when combined. An empty list is rejected, so a configured list cannot be removed; removing the attribute retains the current value.
+- `kube_client_burst` (Number) Maximum burst for the cluster-autoscaler's Kubernetes client. Accepted range is 1 to 2000. When never set, HyperShift's default applies.
+- `kube_client_qps` (Number) Maximum QPS for the cluster-autoscaler's Kubernetes client. -1 disables client-side rate limiting; 0 passes the flag and client-go uses its default QPS of 5. Accepted range is -1 to 1000. When never set, HyperShift's default applies.
 - `max_free_difference_ratio` (String) Maximum difference between the total free resources of a node and the average free resources across all nodes, as a ratio between 0.0 and 1.0 (for example "0.1" is 10%), with at most 2 decimal places. Clusters Service converts the ratio to the HyperShift percent value.
 - `max_node_provision_time` (String) Maximum time cluster-autoscaler waits for node to be provisioned.
 - `max_pod_grace_period` (Number) Gives pods graceful termination time before scaling down.

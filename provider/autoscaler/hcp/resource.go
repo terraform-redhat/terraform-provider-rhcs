@@ -131,6 +131,26 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 					),
 				},
 			},
+			"kube_client_qps": schema.Int64Attribute{
+				Description: "Maximum QPS for the cluster-autoscaler's Kubernetes client. " +
+					"-1 disables client-side rate limiting; 0 passes the flag and client-go uses " +
+					"its default QPS of 5. Accepted range is -1 to 1000. When never set, HyperShift's " +
+					"default applies.",
+				Optional: true,
+				Computed: true,
+				Validators: []validator.Int64{
+					int64validator.Between(-1, 1000),
+				},
+			},
+			"kube_client_burst": schema.Int64Attribute{
+				Description: "Maximum burst for the cluster-autoscaler's Kubernetes client. " +
+					"Accepted range is 1 to 2000. When never set, HyperShift's default applies.",
+				Optional: true,
+				Computed: true,
+				Validators: []validator.Int64{
+					int64validator.Between(1, 2000),
+				},
+			},
 			"max_free_difference_ratio": schema.StringAttribute{
 				Description: "Maximum difference between the total free resources of a node and the " +
 					"average free resources across all nodes, as a ratio between 0.0 and 1.0 " +
@@ -490,6 +510,18 @@ func populateAutoscalerState(object *cmv1.ClusterAutoscaler, clusterId string, s
 		state.Expanders = types.ListNull(types.StringType)
 	}
 
+	if value, exists := object.GetKubeClientQPS(); exists {
+		state.KubeClientQPS = types.Int64Value(int64(value))
+	} else {
+		state.KubeClientQPS = types.Int64Null()
+	}
+
+	if value, exists := object.GetKubeClientBurst(); exists {
+		state.KubeClientBurst = types.Int64Value(int64(value))
+	} else {
+		state.KubeClientBurst = types.Int64Null()
+	}
+
 	state.MaxFreeDifferenceRatio = common.EmptiableStringToStringType(object.MaxFreeDifferenceRatio())
 
 	state.ResourceLimits = types.ObjectNull(resourceLimitsAttributeTypes)
@@ -544,6 +576,14 @@ func clusterAutoscalerStateToObject(state *ClusterAutoscalerState) (*cmv1.Cluste
 
 	if !state.Expanders.IsNull() && !state.Expanders.IsUnknown() {
 		builder.Expanders(common.OptionalList(state.Expanders)...)
+	}
+
+	if !state.KubeClientQPS.IsNull() && !state.KubeClientQPS.IsUnknown() {
+		builder.KubeClientQPS(int(state.KubeClientQPS.ValueInt64()))
+	}
+
+	if !state.KubeClientBurst.IsNull() && !state.KubeClientBurst.IsUnknown() {
+		builder.KubeClientBurst(int(state.KubeClientBurst.ValueInt64()))
 	}
 
 	if !state.MaxFreeDifferenceRatio.IsNull() && !state.MaxFreeDifferenceRatio.IsUnknown() {

@@ -922,7 +922,13 @@ var _ = Describe("Edit MachinePool", ci.Day2, ci.FeatureMachinepool, func() {
 			_, err = dmpService.Apply(dmpArgFromMachinepoolForTesting)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("Failed to update machine pool"))
-			Expect(err.Error()).To(ContainSubstring("must be a integer greater than 0"))
+			// The API rejects the zero min/max update with a diagnostic naming the
+			// offending attribute. Terraform wraps long diagnostic details over
+			// several lines and prefixes each one with "│ ", so allow whitespace and
+			// that decoration between words while still pinning the attribute name
+			// and its minimum.
+			Expect(err.Error()).To(MatchRegexp(
+				`Attribute[\s│]+'autoscaling\.max_replicas'[\s│]+must[\s│]+be[\s│]+at[\s│]+least[\s│]+1\b`))
 		} else {
 			By("Edit the deafult machinepool replicas to 0")
 			dmpArgFromMachinepoolForTesting.Replicas = new(zeroReplicas)

@@ -926,12 +926,12 @@ var _ = Describe("Edit MachinePool", ci.Day2, ci.FeatureMachinepool, func() {
 			// offending attribute. Terraform wraps long diagnostic details over
 			// several lines and prefixes each one with "│ ", so allow whitespace and
 			// that decoration between words while still pinning the attribute name
-			// and its minimum. The minimum must be the complete number 1: the
-			// trailing group ends the numeric token, so a continuation such as
-			// "1.5", "1,000" or "10" is rejected, while a sentence that stops at
-			// "1" or "1." still matches.
+			// and its minimum. The minimum must be the complete token 1: the
+			// trailing group requires the next character to end that token, so a
+			// continuation such as "10", "1.5", "1,000", "1e2" or "1abc" is
+			// rejected, while a sentence that stops at "1" or "1." still matches.
 			Expect(err.Error()).To(MatchRegexp(
-				`Attribute[\s│]+'autoscaling\.max_replicas'[\s│]+must[\s│]+be[\s│]+at[\s│]+least[\s│]+1(?:[^\d.,]|[.,][^\d]|[.,]?$)`))
+				`Attribute[\s│]+'autoscaling\.max_replicas'[\s│]+must[\s│]+be[\s│]+at[\s│]+least[\s│]+1(?:[^\w.,]|[.,][^\d]|[.,]?$)`))
 		} else {
 			By("Edit the deafult machinepool replicas to 0")
 			dmpArgFromMachinepoolForTesting.Replicas = new(zeroReplicas)

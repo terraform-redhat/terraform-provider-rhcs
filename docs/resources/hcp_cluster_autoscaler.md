@@ -3,16 +3,20 @@
 page_title: "rhcs_hcp_cluster_autoscaler Resource - terraform-provider-rhcs"
 subcategory: ""
 description: |-
-  Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only.
+  Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only, unless reset_on_destroy is set to true.
 ---
 
 # rhcs_hcp_cluster_autoscaler (Resource)
 
-Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only.
+Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only, unless `reset_on_destroy = true`.
 
 Omitted settings use the values returned by the API. Removing a setting from
 configuration retains its current value; it does not reset the setting to a
 default. Configure an explicit value to change it.
+
+Destroying this resource removes it from Terraform state only by default and
+leaves the cluster's autoscaler unchanged. Set `reset_on_destroy = true` and
+apply it before destroying to reset the autoscaler to its defaults instead.
 
 ## Prerequisites
 
@@ -78,6 +82,7 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
 - `max_node_provision_time` (String) Maximum time cluster-autoscaler waits for node to be provisioned.
 - `max_pod_grace_period` (Number) Gives pods graceful termination time before scaling down.
 - `pod_priority_threshold` (Number) To allow users to schedule 'best-effort' pods, which shouldn't trigger Cluster Autoscaler actions, but only run when there are spare resources available.
+- `reset_on_destroy` (Boolean) When true, destroying this resource calls the API to reset the autoscaler to its defaults before removing it from state. Must be applied before destroying. Defaults to false, which only removes the resource from Terraform state and leaves the cluster's autoscaler unchanged. Requires the Clusters Service autoscaler reset API; until it is available the reset fails and the resource stays in state.
 - `resource_limits` (Attributes) Constraints of autoscaling resources. (see [below for nested schema](#nestedatt--resource_limits))
 - `scale_down` (Attributes) Configuration of scale down operation. When `enabled` is false the other scale down settings cannot be applied; Clusters Service rejects them alongside a disabled autoscaler, so they must be removed from configuration. (see [below for nested schema](#nestedatt--scale_down))
 

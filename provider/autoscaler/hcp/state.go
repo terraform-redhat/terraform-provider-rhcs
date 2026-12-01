@@ -33,6 +33,7 @@ type ClusterAutoscalerState struct {
 	KubeClientBurst        types.Int64  `tfsdk:"kube_client_burst"`
 	ResourceLimits         types.Object `tfsdk:"resource_limits"`
 	ScaleDown              types.Object `tfsdk:"scale_down"`
+	ResetOnDestroy         types.Bool   `tfsdk:"reset_on_destroy"`
 }
 
 const (

@@ -88,6 +88,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 					types.BoolValue(true), types.StringValue("10m"), types.StringValue("0.5"),
 					types.StringValue("1m"), types.StringValue("2m"), types.StringValue("3m"),
 				),
+				ResetOnDestroy: types.BoolValue(false),
 			}))
 		})
 
@@ -119,7 +120,16 @@ var _ = Describe("Cluster Autoscaler", func() {
 				KubeClientBurst:        types.Int64Null(),
 				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
 				ScaleDown:              scaleDownNull(),
+				ResetOnDestroy:         types.BoolValue(false),
 			}))
+		})
+
+		It("keeps reset_on_destroy through a refresh", func() {
+			autoscaler, err := cmv1.NewClusterAutoscaler().Build()
+			Expect(err).ToNot(HaveOccurred())
+			state := ClusterAutoscalerState{ResetOnDestroy: types.BoolValue(true)}
+			Expect(populateAutoscalerState(autoscaler, clusterId, &state)).To(Succeed())
+			Expect(state.ResetOnDestroy).To(Equal(types.BoolValue(true)))
 		})
 	})
 

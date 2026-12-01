@@ -40,11 +40,22 @@ func autoscalerAttributes(overrides map[string]any) map[string]any {
 		"kube_client_burst":         nil,
 		"resource_limits":           nil,
 		"scale_down":                nil,
+		"reset_on_destroy":          false,
 	}
 	for name, value := range overrides {
 		attributes[name] = value
 	}
 	return attributes
+}
+
+func receivedMethodCount(method string) int {
+	count := 0
+	for _, request := range TestServer.ReceivedRequests() {
+		if request.Method == method {
+			count++
+		}
+	}
+	return count
 }
 
 var _ = Describe("Hcp Cluster Autoscaler", func() {
@@ -813,6 +824,100 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 		})
 	})
 
+	Context("reset on destroy", func() {
+		const autoscalerJSON = `{"kind":"ClusterAutoscaler","max_node_provision_time":"2h"}`
+		const config = `
+			resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+				cluster                 = "123"
+				max_node_provision_time = "2h"
+				reset_on_destroy        = true
+			}
+		`
+
+		BeforeEach(func() {
+			TestServer.RouteToHandler(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123/autoscaler",
+				RespondWithJSON(http.StatusOK, autoscalerJSON))
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123"),
+					RespondWithJSON(http.StatusOK, `{"id":"123","state":"ready"}`),
+				),
+				CombineHandlers(
+					VerifyRequest(http.MethodPatch, "/api/clusters_mgmt/v1/clusters/123/autoscaler"),
+					RespondWithJSON(http.StatusOK, autoscalerJSON),
+				),
+			)
+			Terraform.Source(config)
+			Expect(Terraform.Apply().ExitCode).To(BeZero())
+			actualResource := Terraform.Resource("rhcs_hcp_cluster_autoscaler", "cluster_autoscaler").(map[string]any)
+			Expect(actualResource["attributes"]).To(Equal(autoscalerAttributes(map[string]any{
+				"reset_on_destroy": true, "max_node_provision_time": "2h",
+			})))
+			Expect(Terraform.Run("plan", "-detailed-exitcode").ExitCode).To(BeZero())
+		})
+
+		It("calls the API to reset the autoscaler before removing it from state", func() {
+			TestServer.AppendHandlers(CombineHandlers(
+				VerifyRequest(http.MethodDelete, "/api/clusters_mgmt/v1/clusters/123/autoscaler"),
+				RespondWithJSON(http.StatusNoContent, "{}"),
+			))
+
+			Expect(Terraform.Destroy().ExitCode).To(BeZero())
+			Expect(receivedMethodCount(http.MethodDelete)).To(Equal(1))
+
+			resources, err := JQ(`.resources[] | select(.type == "rhcs_hcp_cluster_autoscaler")`, Terraform.State())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(resources).To(BeEmpty())
+		})
+
+		It("keeps the resource in state when the reset fails without a response body", func() {
+			TestServer.AppendHandlers(CombineHandlers(
+				VerifyRequest(http.MethodDelete, "/api/clusters_mgmt/v1/clusters/123/autoscaler"),
+				RespondWithJSON(http.StatusInternalServerError, ""),
+			))
+
+			runOutput := Terraform.Destroy()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Failed resetting cluster autoscaler")
+
+			resources, err := JQ(`.resources[] | select(.type == "rhcs_hcp_cluster_autoscaler")`, Terraform.State())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(resources).ToNot(BeEmpty())
+		})
+
+		It("treats a gone autoscaler as already reset", func() {
+			TestServer.AppendHandlers(CombineHandlers(
+				VerifyRequest(http.MethodDelete, "/api/clusters_mgmt/v1/clusters/123/autoscaler"),
+				RespondWithJSON(http.StatusGone, `
+					{
+						"kind": "Error",
+						"id": "410",
+						"code": "CLUSTERS-MGMT-410",
+						"reason": "Cluster '123' is uninstalling"
+					}
+				`),
+			))
+
+			Expect(Terraform.Destroy().ExitCode).To(BeZero())
+		})
+
+		It("treats a missing autoscaler as already reset", func() {
+			TestServer.AppendHandlers(CombineHandlers(
+				VerifyRequest(http.MethodDelete, "/api/clusters_mgmt/v1/clusters/123/autoscaler"),
+				RespondWithJSON(http.StatusNotFound, `
+					{
+						"kind": "Error",
+						"id": "404",
+						"code": "CLUSTERS-MGMT-404",
+						"reason": "Autoscaler for cluster ID '123' is not found"
+					}
+				`),
+			))
+
+			Expect(Terraform.Destroy().ExitCode).To(BeZero())
+		})
+	})
+
 	Context("deletion", func() {
 		BeforeEach(func() {
 			TestServer.AppendHandlers(
@@ -909,6 +1014,7 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 
 			runOutput := Terraform.Destroy()
 			Expect(runOutput.ExitCode).To(BeZero())
+			Expect(receivedMethodCount(http.MethodDelete)).To(BeZero())
 		})
 
 	})

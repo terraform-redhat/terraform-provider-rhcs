@@ -30,6 +30,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -67,8 +68,19 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 	resp.Schema = schema.Schema{
 		Description: "Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; " +
 			"creating this resource updates the existing autoscaler, and deleting the resource removes it " +
-			"from the Terraform state only.",
+			"from the Terraform state only, unless reset_on_destroy is set to true.",
 		Attributes: map[string]schema.Attribute{
+			"reset_on_destroy": schema.BoolAttribute{
+				Description: "When true, destroying this resource calls the API to reset the " +
+					"autoscaler to its defaults before removing it from state. Must be applied " +
+					"before destroying. Defaults to false, which only removes the resource from " +
+					"Terraform state and leaves the cluster's autoscaler unchanged. Requires the " +
+					"Clusters Service autoscaler reset API; until it is available the reset fails and " +
+					"the resource stays in state.",
+				Optional: true,
+				Computed: true,
+				Default:  booldefault.StaticBool(false),
+			},
 			"cluster": schema.StringAttribute{
 				Description: "Identifier of the cluster." + common.ValueCannotBeChangedStringDescription,
 				Required:    true,
@@ -308,6 +320,7 @@ func (r *ClusterAutoscalerResource) Create(ctx context.Context, request resource
 		)
 		return
 	}
+	state.ResetOnDestroy = plan.ResetOnDestroy
 
 	diags = response.State.Set(ctx, state)
 	response.Diagnostics.Append(diags...)
@@ -433,6 +446,7 @@ func (r *ClusterAutoscalerResource) Update(ctx context.Context, request resource
 		)
 		return
 	}
+	state.ResetOnDestroy = plan.ResetOnDestroy
 
 	diags = response.State.Set(ctx, state)
 	response.Diagnostics.Append(diags...)
@@ -456,6 +470,33 @@ func (r *ClusterAutoscalerResource) Delete(ctx context.Context, request resource
 		return
 	}
 
+	if state.ResetOnDestroy.ValueBool() {
+		deleteResponse, err := r.collection.Cluster(state.Cluster.ValueString()).
+			Autoscaler().Delete().SendContext(ctx)
+		// The SDK reports an error status with an empty body as a nil error, so the status
+		// is part of the failure condition.
+		status := deleteResponse.Status()
+		gone := status == http.StatusNotFound || status == http.StatusGone
+		if (err != nil || status >= http.StatusBadRequest) && !gone {
+			response.Diagnostics.AddError(
+				"Failed resetting cluster autoscaler",
+				fmt.Sprintf(
+					"Failed resetting autoscaler for cluster '%s' to defaults (HTTP %d): %v",
+					state.Cluster.ValueString(), status, err,
+				),
+			)
+			return
+		}
+		if gone {
+			tflog.Debug(ctx, fmt.Sprintf("autoscaler for cluster (%s) already gone; nothing to reset",
+				state.Cluster.ValueString(),
+			))
+		}
+
+		response.State.RemoveResource(ctx)
+		return
+	}
+
 	response.Diagnostics.AddWarning(
 		"Cannot delete Hosted CP cluster autoscaler",
 		fmt.Sprintf(
@@ -463,7 +504,9 @@ func (r *ClusterAutoscalerResource) Delete(ctx context.Context, request resource
 				"ROSA HCP clusters must have a cluster autoscaler. "+
 				"It is being removed from the Terraform state only. "+
 				"To resume managing the cluster autoscaler, import it again. "+
-				"It will be automatically deleted when the cluster is deleted.",
+				"It will be automatically deleted when the cluster is deleted. "+
+				"Set reset_on_destroy = true and apply it before destroying to reset the "+
+				"autoscaler to its defaults instead.",
 			state.Cluster.ValueString(),
 		),
 	)
@@ -481,6 +524,9 @@ func (r *ClusterAutoscalerResource) ImportState(ctx context.Context, request res
 // populateAutoscalerState copies the data from the API object to the Terraform state.
 func populateAutoscalerState(object *cmv1.ClusterAutoscaler, clusterId string, state *ClusterAutoscalerState) error {
 	state.Cluster = types.StringValue(clusterId)
+	// Config-only attribute: default an absent value on import and keep a configured true.
+	// A StaticBool default means the plan never leaves it unknown.
+	state.ResetOnDestroy = types.BoolValue(state.ResetOnDestroy.ValueBool())
 
 	if value, exists := object.GetMaxPodGracePeriod(); exists {
 		state.MaxPodGracePeriod = types.Int64Value(int64(value))

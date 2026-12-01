@@ -43,7 +43,13 @@ GCI_VERSION ?= v0.14.0
 GOLANGCI_LINT_VERSION ?= v2.15.0
 VALE_VERSION ?= v3.28.1
 ADDLICENSE_VERSION ?= v1.2.0
-GOVULNCHECK_VERSION ?= v1.1.4
+# v1.1.4 bundles golang.org/x/tools v0.29.0, whose SSA builder panics during
+# the source scan on the Go 1.27.4 builder ("unexpected expr: *ast.KeyValueExpr"
+# in go/ssa/builder.go), so no scan result is produced at all. v1.10.0 bundles
+# golang.org/x/tools v0.53.0 and completes both scans on that builder. Scanner
+# version only: scan coverage, the ignore policy and the vulnerability database
+# are unchanged.
+GOVULNCHECK_VERSION ?= v1.10.0
 # Release tag for the binary used by make verify-gitleaks. Pre-commit pins the
 # matching commit SHA in .pre-commit-config.yaml (# frozen: <same tag>).
 # renovate: datasource=github-releases depName=gitleaks/gitleaks

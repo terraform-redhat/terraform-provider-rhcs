@@ -4,8 +4,9 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
   pod_priority_threshold  = -10
   max_node_provision_time = "15m"
 
-  balancing_ignored_labels = ["topology.ebs.csi.aws.com/zone"]
-  expanders                = ["Priority", "LeastWaste"]
+  balancing_ignored_labels  = ["topology.ebs.csi.aws.com/zone"]
+  expanders                 = ["Priority", "LeastWaste"]
+  max_free_difference_ratio = "0.1"
 
   resource_limits = {
     max_nodes_total = 5

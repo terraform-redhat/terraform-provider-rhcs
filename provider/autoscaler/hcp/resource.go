@@ -131,6 +131,18 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 					),
 				},
 			},
+			"max_free_difference_ratio": schema.StringAttribute{
+				Description: "Maximum difference between the total free resources of a node and the " +
+					"average free resources across all nodes, as a ratio between 0.0 and 1.0 " +
+					"(for example \"0.1\" is 10%), with at most 2 decimal places. Clusters Service " +
+					"converts the ratio to the HyperShift percent value.",
+				Optional: true,
+				Computed: true,
+				Validators: []validator.String{
+					autoscaler.StringFloatRangeValidator("max free difference ratio validation", 0.0, 1.0),
+					autoscaler.StringMaxDecimalPlacesValidator("max free difference ratio precision", 2),
+				},
+			},
 			"resource_limits": schema.SingleNestedAttribute{
 				Description: "Constraints of autoscaling resources.",
 				Optional:    true,
@@ -478,6 +490,8 @@ func populateAutoscalerState(object *cmv1.ClusterAutoscaler, clusterId string, s
 		state.Expanders = types.ListNull(types.StringType)
 	}
 
+	state.MaxFreeDifferenceRatio = common.EmptiableStringToStringType(object.MaxFreeDifferenceRatio())
+
 	state.ResourceLimits = types.ObjectNull(resourceLimitsAttributeTypes)
 	if object.ResourceLimits() != nil {
 		maxNodesTotal := types.Int64Null()
@@ -530,6 +544,10 @@ func clusterAutoscalerStateToObject(state *ClusterAutoscalerState) (*cmv1.Cluste
 
 	if !state.Expanders.IsNull() && !state.Expanders.IsUnknown() {
 		builder.Expanders(common.OptionalList(state.Expanders)...)
+	}
+
+	if !state.MaxFreeDifferenceRatio.IsNull() && !state.MaxFreeDifferenceRatio.IsUnknown() {
+		builder.MaxFreeDifferenceRatio(state.MaxFreeDifferenceRatio.ValueString())
 	}
 
 	if !state.ResourceLimits.IsNull() && !state.ResourceLimits.IsUnknown() {

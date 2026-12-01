@@ -51,6 +51,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxNodeProvisionTime("1h").
 				BalancingIgnoredLabels("foo", "bar").
 				Expanders("Priority", "LeastWaste").
+				MaxFreeDifferenceRatio("0.1").
 				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).
 				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
 					Enabled(true).
@@ -75,6 +76,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				Expanders: types.ListValueMust(types.StringType, []attr.Value{
 					types.StringValue("Priority"), types.StringValue("LeastWaste"),
 				}),
+				MaxFreeDifferenceRatio: types.StringValue("0.1"),
 				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
 					maxNodesTotalAttribute: types.Int64Value(10),
 				}),
@@ -108,6 +110,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxNodeProvisionTime:   types.StringNull(),
 				BalancingIgnoredLabels: types.ListNull(types.StringType),
 				Expanders:              types.ListNull(types.StringType),
+				MaxFreeDifferenceRatio: types.StringNull(),
 				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
 				ScaleDown:              scaleDownNull(),
 			}))
@@ -127,6 +130,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				Expanders: types.ListValueMust(types.StringType, []attr.Value{
 					types.StringValue("Priority"), types.StringValue("LeastWaste"),
 				}),
+				MaxFreeDifferenceRatio: types.StringValue("0.1"),
 				ResourceLimits: types.ObjectValueMust(resourceLimitsAttributeTypes, map[string]attr.Value{
 					maxNodesTotalAttribute: types.Int64Value(10),
 				}),
@@ -143,6 +147,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxNodeProvisionTime("1h").
 				BalancingIgnoredLabels("foo", "bar").
 				Expanders("Priority", "LeastWaste").
+				MaxFreeDifferenceRatio("0.1").
 				ResourceLimits(cmv1.NewAutoscalerResourceLimits().MaxNodesTotal(10)).
 				ScaleDown(cmv1.NewAutoscalerScaleDownConfig().
 					Enabled(true).
@@ -169,6 +174,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxNodeProvisionTime:   types.StringNull(),
 				BalancingIgnoredLabels: types.ListNull(types.StringType),
 				Expanders:              types.ListNull(types.StringType),
+				MaxFreeDifferenceRatio: types.StringNull(),
 				ResourceLimits:         types.ObjectNull(resourceLimitsAttributeTypes),
 				ScaleDown:              scaleDownNull(),
 			}),
@@ -178,6 +184,7 @@ var _ = Describe("Cluster Autoscaler", func() {
 				MaxNodeProvisionTime:   types.StringUnknown(),
 				BalancingIgnoredLabels: types.ListUnknown(types.StringType),
 				Expanders:              types.ListUnknown(types.StringType),
+				MaxFreeDifferenceRatio: types.StringUnknown(),
 				ResourceLimits:         types.ObjectUnknown(resourceLimitsAttributeTypes),
 				ScaleDown:              types.ObjectUnknown(scaleDownAttributeTypes),
 			}),

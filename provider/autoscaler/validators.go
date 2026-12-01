@@ -127,6 +127,36 @@ func ExpandersOrderValidator(desc string) validator.List {
 	})
 }
 
+// StringMaxDecimalPlacesValidator rejects a value with more decimal places than the API accepts.
+// The check is on the parsed value, so "0.500" carries the same precision as "0.5".
+func StringMaxDecimalPlacesValidator(desc string, places int) validator.String {
+	return attrvalidators.NewStringValidator(desc, func(
+		ctx context.Context, req validator.StringRequest, resp *validator.StringResponse,
+	) {
+		attribute := &types.String{}
+		diag := req.Config.GetAttribute(ctx, req.Path, attribute)
+
+		if diag.HasError() || attribute.IsNull() || attribute.IsUnknown() {
+			// No value to validate, or the range validator already reported it.
+			return
+		}
+
+		number, err := strconv.ParseFloat(attribute.ValueString(), 64)
+		if err != nil {
+			return
+		}
+
+		scale := math.Pow(10, float64(places))
+		if math.Abs(number*scale-math.Round(number*scale)) > 1e-9 {
+			resp.Diagnostics.AddAttributeError(
+				req.Path,
+				"Too many decimal places",
+				fmt.Sprintf("Value '%s' must have at most %d decimal places", attribute.ValueString(), places),
+			)
+		}
+	})
+}
+
 func PositiveDurationStringValidator(desc string) validator.String {
 	return attrvalidators.NewStringValidator(desc, func(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
 		attribute := &types.String{}

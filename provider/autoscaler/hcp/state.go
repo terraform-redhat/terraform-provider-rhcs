@@ -28,6 +28,7 @@ type ClusterAutoscalerState struct {
 	MaxNodeProvisionTime   types.String `tfsdk:"max_node_provision_time"`
 	BalancingIgnoredLabels types.List   `tfsdk:"balancing_ignored_labels"`
 	Expanders              types.List   `tfsdk:"expanders"`
+	MaxFreeDifferenceRatio types.String `tfsdk:"max_free_difference_ratio"`
 	ResourceLimits         types.Object `tfsdk:"resource_limits"`
 	ScaleDown              types.Object `tfsdk:"scale_down"`
 }

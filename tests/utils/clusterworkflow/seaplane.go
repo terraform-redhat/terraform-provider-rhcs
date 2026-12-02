@@ -63,7 +63,11 @@ type seaplaneDestroyer struct {
 	region      string
 }
 
-func newSeaplaneDestroyer(profile profilehandler.ProfileHandler, workspace string) (*seaplaneDestroyer, error) {
+func newSeaplaneDestroyer(
+	profile profilehandler.ProfileHandler,
+	workspace string,
+	options SeaplaneOptions,
+) (*seaplaneDestroyer, error) {
 	clusterName := config.GetRHCSClusterName()
 	if clusterName == "" {
 		clusterName = profile.Profile().GetName()
@@ -71,7 +75,7 @@ func newSeaplaneDestroyer(profile profilehandler.ProfileHandler, workspace strin
 	if workspace == "" {
 		workspace = clusterName + "-seaplane"
 	}
-	derivedName, _ := deriveSeaplaneClusterName(workspace, clusterName)
+	derivedName, _ := deriveSeaplaneClusterName(workspace, clusterName, options.DNSReservationID != "")
 	clusterName, _ = resolveSeaplaneClusterNameFromState(workspace, derivedName, derivedName)
 	seaplaneURL, err := requiredEnv("SEAPLANE_URL")
 	if err != nil {
@@ -417,7 +421,7 @@ func newSeaplaneBackendWithOptions(
 	if workspace == "" {
 		workspace = clusterName + "-seaplane"
 	}
-	derivedName, derived := deriveSeaplaneClusterName(workspace, clusterName)
+	derivedName, derived := deriveSeaplaneClusterName(workspace, clusterName, options.DNSReservationID != "")
 	if derived {
 		log.Logger.Infof(
 			"Secondary seaplane workspace %q mapped to cluster name %q to avoid OIDC 1:1 collision",

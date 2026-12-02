@@ -34,6 +34,17 @@ var seaplaneOIDCProviderARNRE = regexp.MustCompile(`arn:[^"]+:iam::\d+:oidc-prov
 // role, and every nodepool remains in Provisioning until the test's 45-minute
 // wait expires. Updating the trust in place is idempotent and lets the cluster
 // creation path self-heal those reused roles.
+//
+// This runs outside Terraform and is deliberately inert on the normal path:
+// iamService.Apply has just written assume_role_policy from the same issuer, so
+// the expected provider ARN is already present and no UpdateAssumeRolePolicy
+// call is made. It only rewrites roles that the IAM workspace does not own (the
+// EntityAlreadyExists case), where there is no Terraform state entry to drift.
+// When a role is in state, the rewrite targets exactly the ARN and :sub/:aud
+// keys the module generates for the same oidc_issuer_url, so a later apply
+// converges to the same document instead of conflicting; if that workspace was
+// applied with a different issuer, the apply is the source of truth and
+// restores its own policy.
 func ensureSeaplaneOperatorRoleTrustForIssuer(ctx context.Context, operatorRolesPrefix, issuerURL string) error {
 	if operatorRolesPrefix == "" {
 		return fmt.Errorf("operator roles prefix is required")
@@ -49,7 +60,9 @@ func ensureSeaplaneOperatorRoleTrustForIssuer(ctx context.Context, operatorRoles
 // ensureSeaplaneOperatorRoleTrustForCluster reconciles a reused cluster's
 // operator roles with the OIDC issuer exposed by the cluster. This is the
 // fast preflight for clusters that already exist in Terraform state, where
-// NewSeaplaneCluster is not called again.
+// NewSeaplaneCluster is not called again. Like the issuer variant it is a no-op
+// when the roles already trust the expected provider, and it only repairs roles
+// left on a stale issuer.
 func ensureSeaplaneOperatorRoleTrustForCluster(
 	ctx context.Context,
 	client *seaplane.Clientset,
@@ -177,6 +190,11 @@ func ensureSeaplaneOperatorRoleTrust(ctx context.Context, roleNames []string, is
 	return nil
 }
 
+// ensureIAMRoleTrustsOIDCProvider is a no-op when roleName already trusts
+// providerPath. Otherwise it rewrites only the federated provider ARN and the
+// matching :sub/:aud condition keys — the same shape the IAM Terraform manifest
+// produces for that issuer — so this stays a repair for roles the IAM workspace
+// does not track rather than a second source of truth.
 func ensureIAMRoleTrustsOIDCProvider(ctx context.Context, client *iam.Client, roleName, providerPath string) error {
 	role, err := client.GetRole(ctx, &iam.GetRoleInput{RoleName: aws.String(roleName)})
 	if err != nil {

@@ -42,9 +42,9 @@ var _ = Describe("Seaplane Spot node pool lifecycle", ci.SeaplaneValidated, func
 		if profileHandler.Profile().GetClusterType() != constants.SEAPLANE {
 			Skip("Test requires a Seaplane profile")
 		}
-		if profileHandler.Profile().GetName() != "sp-basic" {
-			Skip("Spot node pool lifecycle is validated only on sp-basic to avoid capacity flake on proxy/other profiles")
-		}
+		// Spot placement is nodepool-level and proxy is cluster-level, so
+		// proxied clusters exercise Spot exactly like plain ones; no extra
+		// profile gate is needed here.
 		Expect(clusterID).NotTo(BeEmpty(),
 			"the shared E2E fixture must resolve an existing Seaplane cluster ID; set CLUSTER_ID or retain the selected profile's Terraform state")
 

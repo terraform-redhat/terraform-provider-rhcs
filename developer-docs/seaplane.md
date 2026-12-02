@@ -76,7 +76,15 @@ After the cluster object is deleted (404), the cluster operator continues releas
 The cluster operator writes CNAME records (`api.<name>.hypershift.local`, `*.apps.<name>.hypershift.local`) into the private hosted zone created by the VPC manifest (`aws_route53_zone.seaplane`). Route53 refuses to delete a non-empty zone, so `terraform destroy` of the VPC fails with `HostedZoneNotEmpty` while those records remain. The e2e teardown calls `helper.PurgeHostedZoneRecords(region, vpcOut.HostedZoneID)` before `vpcSvc.Destroy()` to delete every record except the NS/SOA pair (which Route53 manages with the zone lifecycle itself). The hosted zone ID is surfaced by the VPC manifest as the `hosted_zone_id` output.
 
 ### Cluster name length limit
-The Seaplane operator creates a namespace named `cluster-<36-char-uuid>-<cluster-name>`. Kubernetes namespaces are capped at 63 characters. After the fixed prefix and UUID, at most 18 characters remain for the cluster name (`63 - len("cluster-") - 36 - len("-") = 18`). The e2e default name `sp-e2e-<unix-ts>` is within this limit; names beyond 18 characters cause a 422 from the API.
+Cluster `metadata.name` must be a DNS-1123 label. Without a DNS reservation the
+Platform API also caps it at 18 characters: the internal HostedCluster name is
+the cluster name itself and must leave room for the management namespace prefix
+and the 36-character cluster UUID (`63 - len("cluster-") - 36 - len("-") = 18`),
+as enforced by `ValidateClusterNameForDNSReservation`. Names beyond 18
+characters cause a 422 when `dns_reservation_id` is omitted. With a supplied
+reservation the internal HostedCluster name is derived from the reservation UID
+(`HostedClusterNameFromDNSReservation`), so the customer-facing name keeps the
+full DNS-1123 label budget (up to 63 characters).
 
 ### Import state
 Both resources implement `ResourceWithImportState`. The cluster resource imports by cluster UUID. The nodepool resource imports by `<cluster_uuid>/<nodepool_name>`.
@@ -123,7 +131,7 @@ The `manifests.GetSeaplane*ManifestsDir()` helpers in `tests/utils/exec/manifest
 | Attribute | Type | R/O/C | Immutable | Notes |
 |---|---|---|---|---|
 | `id` | string | C | — | Cluster UUID (from Platform API `metadata.uid`) |
-| `name` | string | R | yes | Human-readable name; max 18 chars (namespace limit) |
+| `name` | string | R | yes | Human-readable name; DNS-1123 label, max 18 chars unless `dns_reservation_id` is supplied (then up to 63) |
 | `operator_roles_prefix` | string | R | yes | Prefix for the 7 operator IAM roles |
 | `aws_subnet_ids` | list(string) | R | yes | Worker subnet IDs; first entry used as cluster subnet |
 | `vpc_id` | string | R | yes | VPC containing the worker subnet |

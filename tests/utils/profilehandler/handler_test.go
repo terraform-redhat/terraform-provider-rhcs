@@ -5,8 +5,11 @@ package profilehandler
 
 import (
 	"errors"
+	"path/filepath"
+	"runtime"
 	"testing"
 
+	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/config"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/constants"
 )
 
@@ -52,6 +55,17 @@ func TestNewProfileHandlerByName(t *testing.T) {
 	// The seaplane profiles are checked into the repo, so the by-name
 	// constructor must resolve them without CLUSTER_PROFILE being set.
 	t.Setenv("CLUSTER_PROFILE", "")
+	// Resolve the profiles directory from this file instead of letting
+	// config.GetRootDir() shell out to `git rev-parse --show-toplevel`: under a
+	// git hook (pre-push runs these tests) Git exports GIT_DIR/GIT_WORK_TREE,
+	// the command fails, and the fallback is the package directory instead of
+	// the repository root.
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot resolve the test file path")
+	}
+	t.Setenv(config.EnvClusterProfilesDir,
+		filepath.Join(filepath.Dir(thisFile), "..", "..", "ci", "profiles"))
 
 	handler, err := NewProfileHandlerByName("sp-no-caps")
 	if err != nil {

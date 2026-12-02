@@ -103,12 +103,24 @@ func NewExisting(profile profilehandler.ProfileHandler) (*Backend, error) {
 // NewDestroyer creates the backend-specific destroy strategy without applying
 // or recreating any Terraform resources.
 func NewDestroyer(profile profilehandler.ProfileHandler, token, workspace string) (ClusterDestroyer, error) {
+	return NewDestroyerWithOptions(profile, token, workspace, SeaplaneOptions{})
+}
+
+// NewDestroyerWithOptions is NewDestroyer plus the Seaplane-only create
+// options that also affect the derived cluster name: a cluster created with a
+// DNS reservation has a larger name budget, so the destroyer must derive the
+// same name as the creator.
+func NewDestroyerWithOptions(
+	profile profilehandler.ProfileHandler,
+	token, workspace string,
+	options SeaplaneOptions,
+) (ClusterDestroyer, error) {
 	clusterType := profile.Profile().GetClusterType()
 	switch clusterType.String() {
 	case constants.ROSA_HCP.String():
 		return hcpDestroyer{profile: profile, token: token}, nil
 	case constants.SEAPLANE.String():
-		return newSeaplaneDestroyer(profile, workspace)
+		return newSeaplaneDestroyer(profile, workspace, options)
 	default:
 		return nil, fmt.Errorf("unsupported cluster type %q for destroy workflow", clusterType.String())
 	}

@@ -8,15 +8,37 @@ import (
 	"hash/crc32"
 	"strings"
 
+	k8svalidation "k8s.io/apimachinery/pkg/util/validation"
+
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/exec"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/helper"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/log"
 )
 
 const (
+	// seaplaneClusterNameMaxLength is the Platform API budget when
+	// dns_reservation_id is omitted. Without a reservation the internal
+	// HostedCluster name is the cluster name itself, and it must fit after the
+	// management namespace prefix and the 36-character cluster UUID:
+	// 63 - len("cluster-") - 36 - 1 = 18. The API enforces this limit in
+	// ValidateClusterNameForDNSReservation.
 	seaplaneClusterNameMaxLength = 18
-	seaplaneClusterHashDigits    = 5
+	// seaplaneClusterNameMaxLengthWithDNSReservation applies when the cluster
+	// supplies a DNS reservation: the internal HostedCluster name is derived
+	// from the reservation UID (HostedClusterNameFromDNSReservation), so the
+	// customer-facing name only has to be a DNS-1123 label.
+	seaplaneClusterNameMaxLengthWithDNSReservation = k8svalidation.DNS1123LabelMaxLength
+	seaplaneClusterHashDigits                      = 5
 )
+
+// seaplaneClusterNameLimit returns the platform name budget for a cluster:
+// 18 characters without a DNS reservation, the DNS-1123 label limit with one.
+func seaplaneClusterNameLimit(hasDNSReservation bool) int {
+	if hasDNSReservation {
+		return seaplaneClusterNameMaxLengthWithDNSReservation
+	}
+	return seaplaneClusterNameMaxLength
+}
 
 var seaplaneWorkspaceSuffixes = []string{"-vpc", "-oidc", "-iam", "-proxy"}
 
@@ -24,8 +46,9 @@ var seaplaneWorkspaceSuffixes = []string{"-vpc", "-oidc", "-iam", "-proxy"}
 // account-scoped Seaplane cluster name. The suffix is five hex digits (20
 // bits) instead of the old three decimal digits (10 bits): the old space had
 // only 1,000 values, so collisions were plausible. The prefix is shortened so
-// the result still fits the existing 18-character cluster-name convention.
-func deriveSeaplaneClusterName(workspace, clusterName string) (string, bool) {
+// the result fits the platform name budget: 18 characters without a DNS
+// reservation, 63 (the DNS-1123 label limit) with one.
+func deriveSeaplaneClusterName(workspace, clusterName string, hasDNSReservation bool) (string, bool) {
 	if workspace == "" || workspace == clusterName || workspace == clusterName+"-seaplane" {
 		return clusterName, false
 	}
@@ -36,11 +59,12 @@ func deriveSeaplaneClusterName(workspace, clusterName string) (string, bool) {
 			break
 		}
 	}
-	if len(effectiveName) <= seaplaneClusterNameMaxLength {
+	limit := seaplaneClusterNameLimit(hasDNSReservation)
+	if len(effectiveName) <= limit {
 		return effectiveName, false
 	}
 
-	prefixLength := seaplaneClusterNameMaxLength - seaplaneClusterHashDigits - 1
+	prefixLength := limit - seaplaneClusterHashDigits - 1
 	prefix := helper.TruncateString(effectiveName, prefixLength)
 	hashSuffix := fmt.Sprintf("%05x", crc32.ChecksumIEEE([]byte(effectiveName))&0xfffff)
 	return prefix + "-" + hashSuffix, true

@@ -136,7 +136,8 @@ var _ = Describe("Seaplane DNS reservation", ci.SeaplaneValidated, func() {
 			},
 		)
 		Expect(err).NotTo(HaveOccurred())
-		destroyer, err = clusterworkflow.NewDestroyer(profileHandler, "", workspace)
+		destroyer, err = clusterworkflow.NewDestroyerWithOptions(profileHandler, "", workspace,
+			clusterworkflow.SeaplaneOptions{DNSReservationID: reservation.DnsDomainId})
 		Expect(err).NotTo(HaveOccurred())
 
 		clusterID, err := exec.CreateAndWaitReady(ctx, backend.Lifecycle)

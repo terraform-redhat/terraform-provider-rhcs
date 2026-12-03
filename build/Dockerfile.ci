@@ -9,7 +9,7 @@
 # Dockerfile.clients is no longer built by any job; it is kept functionally in
 # sync (same base image, packages, TERRAFORM_VERSION) until it is deleted.
 FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832
-ENV GOTOOLCHAIN=auto
+ENV GOTOOLCHAIN=local
 USER root
 WORKDIR /opt/app-root/src
 RUN dnf install -y --setopt=install_weak_deps=False --nodocs \

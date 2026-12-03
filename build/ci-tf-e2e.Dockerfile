@@ -12,7 +12,7 @@ ARG OCM_VERSION=0.1.66
 ARG OC_VERSION=4.22.3
 
 FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832 AS builder
-ENV GOTOOLCHAIN=auto
+ENV GOTOOLCHAIN=local
 ARG TERRAFORM_VERSION
 USER root
 # Configure safe.directory before COPY: a worktree .git file is invalid inside the image build.
@@ -37,7 +37,7 @@ RUN go env -w GO111MODULE=on && \
     make install
 
 FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832
-ENV GOTOOLCHAIN=auto
+ENV GOTOOLCHAIN=local
 ARG TERRAFORM_VERSION
 ARG OCM_VERSION
 ARG OC_VERSION

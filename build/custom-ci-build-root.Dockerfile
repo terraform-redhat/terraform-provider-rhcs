@@ -23,10 +23,10 @@
 # Motivation: pin Go via go-toolset so the build_root toolchain can be bumped
 # here, independently of the ocp/builder tag in .ci-operator.yaml. The Snyk
 # `security` test runs through the openshift-ci-security workflow rather than a
-# container.from: image, and its pre-execution hook runs go mod tidy/vendor
-# with GOTOOLCHAIN=auto.
+# container.from: image; its pre-execution hook exports its own GOTOOLCHAIN,
+# overriding the ENV below, before it runs go mod tidy/vendor.
 FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832
-ENV GOTOOLCHAIN=auto
+ENV GOTOOLCHAIN=local
 
 USER root
 

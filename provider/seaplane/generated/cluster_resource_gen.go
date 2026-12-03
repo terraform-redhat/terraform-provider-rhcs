@@ -236,63 +236,28 @@ func (r *ClusterResource) Schema(
 				MarkdownDescription: "AuthenticationType.",
 				Optional:            true,
 			},
+			"allowed_registries_for_import": schema.StringAttribute{
+				MarkdownDescription: "JSON-encoded array of registries from which normal users may import images. Each object requires domainName (a hostname with optional port) and optionally insecure (a boolean, default false).",
+				Optional:            true,
+			},
+			"allowed_registries": schema.ListAttribute{
+				MarkdownDescription: "Registries permitted for image pulls. When set, all other registries are blocked. Must include the platform registries required by the API and cannot be combined with blocked_registries.",
+				Optional:            true,
+				ElementType:         types.StringType,
+			},
+			"blocked_registries": schema.ListAttribute{
+				MarkdownDescription: "Registries blocked for image pulls. Cannot include required platform registries or be combined with allowed_registries.",
+				Optional:            true,
+				ElementType:         types.StringType,
+			},
+			"insecure_registries": schema.ListAttribute{
+				MarkdownDescription: "Registries accessed over HTTP or with unverified TLS certificates. The API validates overlaps with the other registry lists.",
+				Optional:            true,
+				ElementType:         types.StringType,
+			},
 			"component_routes": schema.StringAttribute{
 				MarkdownDescription: "Custom component routes encoded as a JSON array.",
 				Optional:            true,
-			},
-			"container_log_max_files": schema.Int64Attribute{
-				MarkdownDescription: "ContainerLogMaxFiles.",
-				Optional:            true,
-			},
-			"container_log_max_size": schema.StringAttribute{
-				MarkdownDescription: "ContainerLogMaxSize.",
-				Optional:            true,
-			},
-			"image_gc_high_threshold_percent": schema.Int64Attribute{
-				MarkdownDescription: "ImageGCHighThresholdPercent.",
-				Optional:            true,
-			},
-			"image_gc_low_threshold_percent": schema.Int64Attribute{
-				MarkdownDescription: "ImageGCLowThresholdPercent.",
-				Optional:            true,
-			},
-			"image_minimum_gc_age": schema.StringAttribute{
-				MarkdownDescription: "ImageMinimumGCAge.",
-				Optional:            true,
-			},
-			"kube_reserved": schema.MapAttribute{
-				MarkdownDescription: "KubeReserved.",
-				Optional:            true,
-				ElementType:         types.StringType,
-			},
-			"max_pods": schema.Int64Attribute{
-				MarkdownDescription: "MaxPods.",
-				Optional:            true,
-			},
-			"pod_pids_limit": schema.Int64Attribute{
-				MarkdownDescription: "PodPidsLimit.",
-				Optional:            true,
-			},
-			"registry_burst": schema.Int64Attribute{
-				MarkdownDescription: "RegistryBurst.",
-				Optional:            true,
-			},
-			"registry_pull_qps": schema.Int64Attribute{
-				MarkdownDescription: "RegistryPullQPS.",
-				Optional:            true,
-			},
-			"serialize_image_pulls": schema.BoolAttribute{
-				MarkdownDescription: "SerializeImagePulls.",
-				Optional:            true,
-			},
-			"streaming_connection_idle_timeout": schema.StringAttribute{
-				MarkdownDescription: "StreamingConnectionIdleTimeout.",
-				Optional:            true,
-			},
-			"system_reserved": schema.MapAttribute{
-				MarkdownDescription: "SystemReserved.",
-				Optional:            true,
-				ElementType:         types.StringType,
 			},
 			"allowed_kernel_arguments": schema.StringAttribute{
 				MarkdownDescription: "AllowedKernelArguments.",
@@ -314,9 +279,12 @@ func (r *ClusterResource) Schema(
 				MarkdownDescription: "Scheduler profile used by the hosted cluster. Valid values are LowNodeUtilization, HighNodeUtilization, and NoScoring.",
 				Optional:            true,
 			},
-			"image_content_sources": schema.StringAttribute{
-				MarkdownDescription: "ImageContentSources.",
+			"base_domain_prefix": schema.StringAttribute{
+				MarkdownDescription: "Subdomain prefix prepended to the base domain. Set an empty string to omit a prefix. Immutable after creation.",
 				Optional:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
 			"allocate_node_cidrs": schema.StringAttribute{
 				MarkdownDescription: "AllocateNodeCIDRs.",
@@ -406,17 +374,15 @@ func (r *ClusterResource) Schema(
 				Optional:            true,
 				ElementType:         types.StringType,
 			},
+			"registry_additional_trusted_ca": schema.MapAttribute{
+				MarkdownDescription: "Map of registry hostname (with optional port) to PEM-encoded CA certificates trusted for image pulls. Use host:port keys directly; the operator creates and references the registry CA ConfigMap.",
+				Optional:            true,
+				ElementType:         types.StringType,
+			},
 			"tags": schema.MapAttribute{
 				MarkdownDescription: "Customer AWS tags applied to resources for this cluster. Changes are applied in place. The effective budget is the AWS tag limit of 25 minus capacity reserved for system tags.",
 				Optional:            true,
 				ElementType:         types.StringType,
-			},
-			"base_domain_prefix": schema.StringAttribute{
-				MarkdownDescription: "Subdomain prefix prepended to the base domain. Set an empty string to omit a prefix. Immutable after creation.",
-				Optional:            true,
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
 			},
 			"operator_roles_prefix": schema.StringAttribute{
 				MarkdownDescription: "Prefix used to construct the seven operator IAM role ARNs (e.g. a prefix of `my-cluster` produces `my-cluster-ingress`, `my-cluster-ebs-csi`, etc.). Immutable after creation.",
@@ -1029,89 +995,26 @@ func terraformClusterToNative(tf *ClusterState) (*ClusterStateNative, diag.Diagn
 	if !tf.AuthenticationType.IsNull() && !tf.AuthenticationType.IsUnknown() {
 		native.AuthenticationType = tf.AuthenticationType.ValueString()
 	}
+	if !tf.AllowedRegistriesForImport.IsNull() && !tf.AllowedRegistriesForImport.IsUnknown() {
+		native.AllowedRegistriesForImport = tf.AllowedRegistriesForImport.ValueString()
+	}
+	if !tf.AllowedRegistries.IsNull() && !tf.AllowedRegistries.IsUnknown() {
+		items, collectionDiags := terraformListToStringSlice(tf.AllowedRegistries)
+		diags = append(diags, collectionDiags...)
+		native.AllowedRegistries = items
+	}
+	if !tf.BlockedRegistries.IsNull() && !tf.BlockedRegistries.IsUnknown() {
+		items, collectionDiags := terraformListToStringSlice(tf.BlockedRegistries)
+		diags = append(diags, collectionDiags...)
+		native.BlockedRegistries = items
+	}
+	if !tf.InsecureRegistries.IsNull() && !tf.InsecureRegistries.IsUnknown() {
+		items, collectionDiags := terraformListToStringSlice(tf.InsecureRegistries)
+		diags = append(diags, collectionDiags...)
+		native.InsecureRegistries = items
+	}
 	if !tf.ComponentRoutes.IsNull() && !tf.ComponentRoutes.IsUnknown() {
 		native.ComponentRoutes = tf.ComponentRoutes.ValueString()
-	}
-	if !tf.ContainerLogMaxFiles.IsNull() && !tf.ContainerLogMaxFiles.IsUnknown() {
-		value := tf.ContainerLogMaxFiles.ValueInt64()
-		if value < math.MinInt32 || value > math.MaxInt32 {
-			diags.AddError("Invalid int32 value", fmt.Sprintf("field ContainerLogMaxFiles value %d is outside the int32 range", value))
-		} else {
-			i := int32(value)
-			native.ContainerLogMaxFiles = &i
-		}
-	}
-	if !tf.ContainerLogMaxSize.IsNull() && !tf.ContainerLogMaxSize.IsUnknown() {
-		native.ContainerLogMaxSize = tf.ContainerLogMaxSize.ValueString()
-	}
-	if !tf.ImageGCHighThresholdPercent.IsNull() && !tf.ImageGCHighThresholdPercent.IsUnknown() {
-		value := tf.ImageGCHighThresholdPercent.ValueInt64()
-		if value < math.MinInt32 || value > math.MaxInt32 {
-			diags.AddError("Invalid int32 value", fmt.Sprintf("field ImageGCHighThresholdPercent value %d is outside the int32 range", value))
-		} else {
-			i := int32(value)
-			native.ImageGCHighThresholdPercent = &i
-		}
-	}
-	if !tf.ImageGCLowThresholdPercent.IsNull() && !tf.ImageGCLowThresholdPercent.IsUnknown() {
-		value := tf.ImageGCLowThresholdPercent.ValueInt64()
-		if value < math.MinInt32 || value > math.MaxInt32 {
-			diags.AddError("Invalid int32 value", fmt.Sprintf("field ImageGCLowThresholdPercent value %d is outside the int32 range", value))
-		} else {
-			i := int32(value)
-			native.ImageGCLowThresholdPercent = &i
-		}
-	}
-	if !tf.ImageMinimumGCAge.IsNull() && !tf.ImageMinimumGCAge.IsUnknown() {
-		native.ImageMinimumGCAge = tf.ImageMinimumGCAge.ValueString()
-	}
-	if !tf.KubeReserved.IsNull() && !tf.KubeReserved.IsUnknown() {
-		values, collectionDiags := terraformMapToStringMap(tf.KubeReserved)
-		diags = append(diags, collectionDiags...)
-		native.KubeReserved = values
-	}
-	if !tf.MaxPods.IsNull() && !tf.MaxPods.IsUnknown() {
-		value := tf.MaxPods.ValueInt64()
-		if value < math.MinInt32 || value > math.MaxInt32 {
-			diags.AddError("Invalid int32 value", fmt.Sprintf("field MaxPods value %d is outside the int32 range", value))
-		} else {
-			i := int32(value)
-			native.MaxPods = &i
-		}
-	}
-	if !tf.PodPidsLimit.IsNull() && !tf.PodPidsLimit.IsUnknown() {
-		i := tf.PodPidsLimit.ValueInt64()
-		native.PodPidsLimit = &i
-	}
-	if !tf.RegistryBurst.IsNull() && !tf.RegistryBurst.IsUnknown() {
-		value := tf.RegistryBurst.ValueInt64()
-		if value < math.MinInt32 || value > math.MaxInt32 {
-			diags.AddError("Invalid int32 value", fmt.Sprintf("field RegistryBurst value %d is outside the int32 range", value))
-		} else {
-			i := int32(value)
-			native.RegistryBurst = &i
-		}
-	}
-	if !tf.RegistryPullQPS.IsNull() && !tf.RegistryPullQPS.IsUnknown() {
-		value := tf.RegistryPullQPS.ValueInt64()
-		if value < math.MinInt32 || value > math.MaxInt32 {
-			diags.AddError("Invalid int32 value", fmt.Sprintf("field RegistryPullQPS value %d is outside the int32 range", value))
-		} else {
-			i := int32(value)
-			native.RegistryPullQPS = &i
-		}
-	}
-	if !tf.SerializeImagePulls.IsNull() && !tf.SerializeImagePulls.IsUnknown() {
-		b := tf.SerializeImagePulls.ValueBool()
-		native.SerializeImagePulls = &b
-	}
-	if !tf.StreamingConnectionIdleTimeout.IsNull() && !tf.StreamingConnectionIdleTimeout.IsUnknown() {
-		native.StreamingConnectionIdleTimeout = tf.StreamingConnectionIdleTimeout.ValueString()
-	}
-	if !tf.SystemReserved.IsNull() && !tf.SystemReserved.IsUnknown() {
-		values, collectionDiags := terraformMapToStringMap(tf.SystemReserved)
-		diags = append(diags, collectionDiags...)
-		native.SystemReserved = values
 	}
 	if !tf.AllowedKernelArguments.IsNull() && !tf.AllowedKernelArguments.IsUnknown() {
 		native.AllowedKernelArguments = tf.AllowedKernelArguments.ValueString()
@@ -1128,8 +1031,8 @@ func terraformClusterToNative(tf *ClusterState) (*ClusterStateNative, diag.Diagn
 	if !tf.SchedulerProfile.IsNull() && !tf.SchedulerProfile.IsUnknown() {
 		native.SchedulerProfile = tf.SchedulerProfile.ValueString()
 	}
-	if !tf.ImageContentSources.IsNull() && !tf.ImageContentSources.IsUnknown() {
-		native.ImageContentSources = tf.ImageContentSources.ValueString()
+	if !tf.BaseDomainPrefix.IsNull() && !tf.BaseDomainPrefix.IsUnknown() {
+		native.BaseDomainPrefix = tf.BaseDomainPrefix.ValueString()
 	}
 	if !tf.AllocateNodeCIDRs.IsNull() && !tf.AllocateNodeCIDRs.IsUnknown() {
 		native.AllocateNodeCIDRs = tf.AllocateNodeCIDRs.ValueString()
@@ -1202,13 +1105,15 @@ func terraformClusterToNative(tf *ClusterState) (*ClusterStateNative, diag.Diagn
 		diags = append(diags, collectionDiags...)
 		native.Properties = values
 	}
+	if !tf.RegistryAdditionalTrustedCA.IsNull() && !tf.RegistryAdditionalTrustedCA.IsUnknown() {
+		values, collectionDiags := terraformMapToStringMap(tf.RegistryAdditionalTrustedCA)
+		diags = append(diags, collectionDiags...)
+		native.RegistryAdditionalTrustedCA = values
+	}
 	if !tf.Tags.IsNull() && !tf.Tags.IsUnknown() {
 		values, collectionDiags := terraformMapToStringMap(tf.Tags)
 		diags = append(diags, collectionDiags...)
 		native.Tags = values
-	}
-	if !tf.BaseDomainPrefix.IsNull() && !tf.BaseDomainPrefix.IsUnknown() {
-		native.BaseDomainPrefix = tf.BaseDomainPrefix.ValueString()
 	}
 	if !tf.Operator_roles_prefix.IsNull() && !tf.Operator_roles_prefix.IsUnknown() {
 		native.Operator_roles_prefix = tf.Operator_roles_prefix.ValueString()
@@ -1299,26 +1204,17 @@ func nativeClusterToTerraform(native *ClusterStateNative) (*ClusterState, diag.D
 	tf.Channel = toTerraformString(native.Channel)
 	tf.OidcProviders = toTerraformString(native.OidcProviders)
 	tf.AuthenticationType = toTerraformString(native.AuthenticationType)
+	tf.AllowedRegistriesForImport = toTerraformString(native.AllowedRegistriesForImport)
+	tf.AllowedRegistries = toTerraformList(native.AllowedRegistries)
+	tf.BlockedRegistries = toTerraformList(native.BlockedRegistries)
+	tf.InsecureRegistries = toTerraformList(native.InsecureRegistries)
 	tf.ComponentRoutes = toTerraformString(native.ComponentRoutes)
-	tf.ContainerLogMaxFiles = toTerraformInt64Ptr(normalizeOptionalInt32ToInt64(native.ContainerLogMaxFiles))
-	tf.ContainerLogMaxSize = toTerraformString(native.ContainerLogMaxSize)
-	tf.ImageGCHighThresholdPercent = toTerraformInt64Ptr(normalizeOptionalInt32ToInt64(native.ImageGCHighThresholdPercent))
-	tf.ImageGCLowThresholdPercent = toTerraformInt64Ptr(normalizeOptionalInt32ToInt64(native.ImageGCLowThresholdPercent))
-	tf.ImageMinimumGCAge = toTerraformString(native.ImageMinimumGCAge)
-	tf.KubeReserved = toTerraformMap(native.KubeReserved)
-	tf.MaxPods = toTerraformInt64Ptr(normalizeOptionalInt32ToInt64(native.MaxPods))
-	tf.PodPidsLimit = toTerraformInt64Ptr(normalizeOptionalInt64(native.PodPidsLimit))
-	tf.RegistryBurst = toTerraformInt64Ptr(normalizeOptionalInt32ToInt64(native.RegistryBurst))
-	tf.RegistryPullQPS = toTerraformInt64Ptr(normalizeOptionalInt32ToInt64(native.RegistryPullQPS))
-	tf.SerializeImagePulls = toTerraformBoolPtr(native.SerializeImagePulls)
-	tf.StreamingConnectionIdleTimeout = toTerraformString(native.StreamingConnectionIdleTimeout)
-	tf.SystemReserved = toTerraformMap(native.SystemReserved)
 	tf.AllowedKernelArguments = toTerraformString(native.AllowedKernelArguments)
 	tf.HttpProxy = toTerraformString(native.HttpProxy)
 	tf.HttpsProxy = toTerraformString(native.HttpsProxy)
 	tf.NoProxy = toTerraformString(native.NoProxy)
 	tf.SchedulerProfile = toTerraformString(native.SchedulerProfile)
-	tf.ImageContentSources = toTerraformString(native.ImageContentSources)
+	tf.BaseDomainPrefix = toTerraformString(native.BaseDomainPrefix)
 	tf.AllocateNodeCIDRs = toTerraformString(native.AllocateNodeCIDRs)
 	tf.AdvertiseAddress = toTerraformString(native.AdvertiseAddress)
 	tf.Port = toTerraformInt64Ptr(normalizeOptionalInt32ToInt64(native.Port))
@@ -1340,8 +1236,8 @@ func nativeClusterToTerraform(native *ClusterStateNative) (*ClusterState, diag.D
 	tf.Version = toTerraformString(native.Version)
 	tf.OidcConfigId = toTerraformString(native.OidcConfigId)
 	tf.Properties = toTerraformMap(native.Properties)
+	tf.RegistryAdditionalTrustedCA = toTerraformMap(native.RegistryAdditionalTrustedCA)
 	tf.Tags = toTerraformMap(native.Tags)
-	tf.BaseDomainPrefix = toTerraformString(native.BaseDomainPrefix)
 	tf.Operator_roles_prefix = toTerraformString(native.Operator_roles_prefix)
 	tf.Cloud_region = toTerraformString(native.Cloud_region)
 	tf.No_cni = toTerraformBool(native.No_cni)

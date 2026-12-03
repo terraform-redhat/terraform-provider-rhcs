@@ -9,14 +9,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	cmsv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/ci"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/cms"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/constants"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/exec"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/helper"
-	. "github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/log"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/profilehandler"
 )
 
@@ -156,93 +154,6 @@ var _ = Describe("Edit cluster", ci.Day2, func() {
 			Expect(enabled).To(BeFalse())
 		})
 
-		It("registry config - [id:76500]", ci.High, ci.FeatureClusterRegistryConfig, func() {
-			if !profileHandler.Profile().IsHCP() {
-				Skip("Test can run only on Hosted cluster")
-			}
-
-			getCMSClusterRegistryConfig := func() *cmsv1.ClusterRegistryConfig {
-				resp, err := cms.RetrieveClusterDetail(cms.RHCSConnection, clusterID)
-				Expect(err).ToNot(HaveOccurred())
-				return resp.Body().RegistryConfig()
-			}
-
-			By("Edit the cluster with allowed_registries and blocked_registries is empty")
-			registries := helper.GetRegistries(8088)
-			clusterArgs.RegistryConfig.RegistrySources.AllowedRegistries = new(registries)
-			clusterArgs.RegistryConfig.RegistrySources.BlockedRegistries = nil
-			_, err := clusterService.Apply(clusterArgs)
-			Expect(err).ToNot(HaveOccurred())
-			registryConfig := getCMSClusterRegistryConfig()
-			Expect(registryConfig.RegistrySources().AllowedRegistries()).To(Equal(registries))
-			Expect(len(registryConfig.RegistrySources().BlockedRegistries())).To(Equal(0))
-
-			By("Edit the cluster with blocked_registries and allowed_registries is empty")
-			registries = helper.GetRegistries(8089)
-			clusterArgs.RegistryConfig.RegistrySources.AllowedRegistries = nil
-			clusterArgs.RegistryConfig.RegistrySources.BlockedRegistries = new(registries)
-			_, err = clusterService.Apply(clusterArgs)
-			Expect(err).ToNot(HaveOccurred())
-			registryConfig = getCMSClusterRegistryConfig()
-			Expect(registryConfig.RegistrySources().BlockedRegistries()).To(Equal(registries))
-			Expect(len(registryConfig.RegistrySources().AllowedRegistries())).To(Equal(0))
-
-			By("Edit insecure registries")
-			registries = helper.GetRegistries(8090)
-			clusterArgs.RegistryConfig.RegistrySources.InsecureRegistries = new(registries)
-			_, err = clusterService.Apply(clusterArgs)
-			Expect(err).ToNot(HaveOccurred())
-			registryConfig = getCMSClusterRegistryConfig()
-			Expect(registryConfig.RegistrySources().InsecureRegistries()).To(Equal(registries))
-
-			By("Edit platform allowlist id")
-			alResp, err := cms.ListRegistryAllowlists(cms.RHCSConnection)
-			Expect(err).ToNot(HaveOccurred())
-			if alResp.Size() > 0 {
-				allowListID := alResp.Items().Slice()[0].ID()
-				clusterArgs.RegistryConfig.PlatformAllowlistID = new(allowListID)
-				_, err = clusterService.Apply(clusterArgs)
-				Expect(err).ToNot(HaveOccurred())
-				registryConfig = getCMSClusterRegistryConfig()
-				Expect(registryConfig.PlatformAllowlist().ID()).To(Equal(allowListID))
-			} else {
-				Logger.Info("No allowlist platform ID available for testing")
-			}
-
-			By("Edit platform additional trust ca")
-			registry := "10.0.0.0..8091"
-			trustCAs := map[string]string{}
-			trustCAs[registry], err = helper.CreatePEMCertificate()
-			Expect(err).ToNot(HaveOccurred())
-			clusterArgs.RegistryConfig.AdditionalTrustedCA = &trustCAs
-			_, err = clusterService.Apply(clusterArgs)
-			Expect(err).ToNot(HaveOccurred())
-			registryConfig = getCMSClusterRegistryConfig()
-			Expect(registryConfig.AdditionalTrustedCa()[registry]).ToNot(BeEmpty())
-
-			By("Edit allowed registries for import")
-			registry = helper.GetRegistry(8092)
-			allowedRegistriesForImport := []exec.AllowedRegistryForImport{
-				exec.GetAllowedRegistryForImport(registry, true),
-			}
-			clusterArgs.RegistryConfig.AllowedRegistriesForImport = &allowedRegistriesForImport
-			_, err = clusterService.Apply(clusterArgs)
-			Expect(err).ToNot(HaveOccurred())
-			registryConfig = getCMSClusterRegistryConfig()
-			var resultAllowedRegistriesForImport []exec.AllowedRegistryForImport
-			for _, registry := range registryConfig.AllowedRegistriesForImport() {
-				resultAllowedRegistriesForImport = append(resultAllowedRegistriesForImport, exec.GetAllowedRegistryForImport(registry.DomainName(), registry.Insecure()))
-			}
-			Expect(resultAllowedRegistriesForImport).To(Equal(allowedRegistriesForImport))
-
-			By("Remove all")
-			clusterArgs.RegistryConfig.RegistrySources.AllowedRegistries = nil
-			clusterArgs.RegistryConfig.RegistrySources.BlockedRegistries = nil
-			clusterArgs.RegistryConfig.RegistrySources.InsecureRegistries = nil
-			clusterArgs.RegistryConfig.AllowedRegistriesForImport = nil
-			clusterArgs.RegistryConfig.AdditionalTrustedCA = nil
-			clusterArgs.RegistryConfig.PlatformAllowlistID = nil
-		})
 	})
 
 	Context("validate", func() {

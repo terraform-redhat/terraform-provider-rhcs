@@ -27,11 +27,16 @@ provider "rhcs" {
 }
 
 resource "rhcs_cluster_seaplane" "cluster" {
-  name                  = var.cluster_name
-  operator_roles_prefix = var.operator_roles_prefix
-  dns_reservation_id    = var.dns_reservation_id
-  base_domain_prefix    = var.base_domain_prefix
-  version               = var.release_image
+  allowed_registries             = var.allowed_registries
+  blocked_registries             = var.blocked_registries
+  insecure_registries            = var.insecure_registries
+  allowed_registries_for_import  = var.allowed_registries_for_import
+  registry_additional_trusted_ca = var.registry_additional_trusted_ca
+  name                           = var.cluster_name
+  operator_roles_prefix          = var.operator_roles_prefix
+  dns_reservation_id             = var.dns_reservation_id
+  base_domain_prefix             = var.base_domain_prefix
+  version                        = var.release_image
   aws = {
     aws_subnet_ids                = [var.subnet_id]
     vpc_id                        = var.vpc_id

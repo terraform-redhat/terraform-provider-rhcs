@@ -36,7 +36,8 @@ resources:
           - create
         description: "UID of the DNS reservation that provides the cluster base domain. Set this to `rhcs_dns_domain_seaplane.id`. Changing this value requires replacing the cluster."
 
-      - alias: base_domain_prefix
+      - path: spec.hostedCluster.dns.baseDomainPrefix
+        alias: base_domain_prefix
         goName: BaseDomainPrefix
         type: string
         immutable: true
@@ -131,6 +132,32 @@ resources:
         description: "Prefix size allocated to each node from the pod CIDR (e.g. 23 grants 2^(32-23)=512 addresses per node). If unset the platform default (23) applies. Requires pod_cidr. Immutable after creation; changing it replaces the cluster."
 
       # optional mutable fields
+      - path: spec.hostedCluster.configuration.image.registrySources.allowedRegistries
+        alias: allowed_registries
+        goName: AllowedRegistries
+        type: string[]
+        description: "Registries permitted for image pulls. When set, all other registries are blocked. Must include the platform registries required by the API and cannot be combined with blocked_registries."
+      - path: spec.hostedCluster.configuration.image.registrySources.blockedRegistries
+        alias: blocked_registries
+        goName: BlockedRegistries
+        type: string[]
+        description: "Registries blocked for image pulls. Cannot include required platform registries or be combined with allowed_registries."
+      - path: spec.hostedCluster.configuration.image.registrySources.insecureRegistries
+        alias: insecure_registries
+        goName: InsecureRegistries
+        type: string[]
+        description: "Registries accessed over HTTP or with unverified TLS certificates. The API validates overlaps with the other registry lists."
+      - path: spec.hostedCluster.configuration.image.allowedRegistriesForImport
+        alias: allowed_registries_for_import
+        goName: AllowedRegistriesForImport
+        type: string
+        description: "JSON-encoded array of registries from which normal users may import images. Each object requires domainName (a hostname with optional port) and optionally insecure (a boolean, default false)."
+      - path: spec.registryAdditionalTrustedCA
+        alias: registry_additional_trusted_ca
+        goName: RegistryAdditionalTrustedCA
+        type: map
+        description: "Map of registry hostname (with optional port) to PEM-encoded CA certificates trusted for image pulls. Use host:port keys directly; the operator creates and references the registry CA ConfigMap."
+
       - path: spec.expirationTimestamp
         alias: expiration_timestamp
         type: string
@@ -182,15 +209,17 @@ resources:
         type: string
         description: "Custom component routes encoded as a JSON array."
 
+      # Keep unrelated SDK additions out of the Terraform surface for this feature.
+      - path: spec.hostedCluster.autoNode.provisionerConfig.karpenter.azure.clientID
+        flag: ""
+      - path: spec.hostedCluster.autoscaling.kubeClientBurst
+        flag: ""
+      - path: spec.hostedCluster.autoscaling.kubeClientQPS
+        flag: ""
+
       # Complex SDK values use explicit Terraform representations. Arrays are
       # JSON strings because the draft does not retain their element schemas.
-      - path: spec.hostedCluster.configuration.kubelet.kubeReserved
-        type: map
-      - path: spec.hostedCluster.configuration.kubelet.systemReserved
-        type: map
       - path: spec.hostedCluster.configuration.machineConfig.allowedKernelArguments
-        type: string
-      - path: spec.hostedCluster.imageContentSources
         type: string
       - path: spec.hostedCluster.networking.apiServer.allowedCIDRBlocks
         alias: api_allowed_cidr_blocks
@@ -200,10 +229,12 @@ resources:
         alias: pod_cidr
         type: string
         bundle: network
+        immutable: true
       - path: spec.hostedCluster.networking.machineNetwork
         alias: machine_cidr
         type: string
         bundle: network
+        immutable: true
       - path: spec.hostedCluster.networking.networkType
         alias: network_type
         type: string
@@ -213,6 +244,7 @@ resources:
         alias: service_cidr
         type: string
         bundle: network
+        immutable: true
       - path: spec.hostedCluster.channel
         alias: channel
         type: string
@@ -233,8 +265,9 @@ resources:
         bundle: aws
       - path: spec.hostedCluster.platform.aws.additionalAllowedPrincipals
         alias: additional_allowed_principals
-        type: string
+        type: string[]
         bundle: aws
+        description: "Additional principal ARNs allowed to connect to the hosted control plane VPC Endpoint Service."
       - path: spec.hostedCluster.platform.aws.cloudProviderConfig.subnet.filters
         type: string
       - path: spec.hostedCluster.platform.aws.cloudProviderConfig.vpc

@@ -35,26 +35,17 @@ type ClusterStateNative struct {
 	Channel                        string            `hfsdk:"spec.hostedCluster.channel"`
 	OidcProviders                  string            `hfsdk:"spec.hostedCluster.configuration.authentication.oidcProviders"`
 	AuthenticationType             string            `hfsdk:"spec.hostedCluster.configuration.authentication.type"`
+	AllowedRegistriesForImport     string            `hfsdk:"spec.hostedCluster.configuration.image.allowedRegistriesForImport"`
+	AllowedRegistries              []string          `hfsdk:"spec.hostedCluster.configuration.image.registrySources.allowedRegistries"`
+	BlockedRegistries              []string          `hfsdk:"spec.hostedCluster.configuration.image.registrySources.blockedRegistries"`
+	InsecureRegistries             []string          `hfsdk:"spec.hostedCluster.configuration.image.registrySources.insecureRegistries"`
 	ComponentRoutes                string            `hfsdk:"spec.hostedCluster.configuration.ingress.componentRoutes"`
-	ContainerLogMaxFiles           *int32            `hfsdk:"spec.hostedCluster.configuration.kubelet.containerLogMaxFiles"`
-	ContainerLogMaxSize            string            `hfsdk:"spec.hostedCluster.configuration.kubelet.containerLogMaxSize"`
-	ImageGCHighThresholdPercent    *int32            `hfsdk:"spec.hostedCluster.configuration.kubelet.imageGCHighThresholdPercent"`
-	ImageGCLowThresholdPercent     *int32            `hfsdk:"spec.hostedCluster.configuration.kubelet.imageGCLowThresholdPercent"`
-	ImageMinimumGCAge              string            `hfsdk:"spec.hostedCluster.configuration.kubelet.imageMinimumGCAge"`
-	KubeReserved                   map[string]string `hfsdk:"spec.hostedCluster.configuration.kubelet.kubeReserved"`
-	MaxPods                        *int32            `hfsdk:"spec.hostedCluster.configuration.kubelet.maxPods"`
-	PodPidsLimit                   *int64            `hfsdk:"spec.hostedCluster.configuration.kubelet.podPidsLimit"`
-	RegistryBurst                  *int32            `hfsdk:"spec.hostedCluster.configuration.kubelet.registryBurst"`
-	RegistryPullQPS                *int32            `hfsdk:"spec.hostedCluster.configuration.kubelet.registryPullQPS"`
-	SerializeImagePulls            *bool             `hfsdk:"spec.hostedCluster.configuration.kubelet.serializeImagePulls"`
-	StreamingConnectionIdleTimeout string            `hfsdk:"spec.hostedCluster.configuration.kubelet.streamingConnectionIdleTimeout"`
-	SystemReserved                 map[string]string `hfsdk:"spec.hostedCluster.configuration.kubelet.systemReserved"`
 	AllowedKernelArguments         string            `hfsdk:"spec.hostedCluster.configuration.machineConfig.allowedKernelArguments"`
 	HttpProxy                      string            `hfsdk:"spec.hostedCluster.configuration.proxy.httpProxy"`
 	HttpsProxy                     string            `hfsdk:"spec.hostedCluster.configuration.proxy.httpsProxy"`
 	NoProxy                        string            `hfsdk:"spec.hostedCluster.configuration.proxy.noProxy"`
 	SchedulerProfile               string            `hfsdk:"spec.hostedCluster.configuration.scheduler.profile"`
-	ImageContentSources            string            `hfsdk:"spec.hostedCluster.imageContentSources"`
+	BaseDomainPrefix               string            `hfsdk:"spec.hostedCluster.dns.baseDomainPrefix"`
 	AllocateNodeCIDRs              string            `hfsdk:"spec.hostedCluster.networking.allocateNodeCIDRs"`
 	AdvertiseAddress               string            `hfsdk:"spec.hostedCluster.networking.apiServer.advertiseAddress"`
 	Port                           *int32            `hfsdk:"spec.hostedCluster.networking.apiServer.port"`
@@ -76,8 +67,8 @@ type ClusterStateNative struct {
 	Version                        string            `hfsdk:"spec.hostedCluster.release.image"`
 	OidcConfigId                   string            `hfsdk:"spec.oidcConfigId"`
 	Properties                     map[string]string `hfsdk:"spec.properties"`
+	RegistryAdditionalTrustedCA    map[string]string `hfsdk:"spec.registryAdditionalTrustedCA"`
 	Tags                           map[string]string `hfsdk:"spec.tags"`
-	BaseDomainPrefix               string            `hfsdk:"-"`
 	Operator_roles_prefix          string            `hfsdk:"-"`
 	Cloud_region                   string            `hfsdk:"-"`
 	No_cni                         bool              `hfsdk:"-"`

@@ -20,4 +20,14 @@ resource "rhcs_cluster_seaplane" "cluster" {
     additional_allowed_principals = ["arn:aws:iam::123456789012:role/example-consumer"]
   }
   version = var.release_image
+
+  # Optional registry configuration. The Platform API validates registry policy.
+  blocked_registries = ["blocked.example.com"]
+  allowed_registries_for_import = jsonencode([
+    { domainName = "registry.example.com", insecure = false }
+  ])
+  # Registry-specific trust uses host:port keys and PEM-encoded CA certificates:
+  # registry_additional_trusted_ca = {
+  #   "registry.example.com:5000" = file("registry-ca.pem")
+  # }
 }

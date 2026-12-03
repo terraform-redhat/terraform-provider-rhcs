@@ -1,6 +1,36 @@
 # Copyright Red Hat
 # SPDX-License-Identifier: Apache-2.0
 
+variable "allowed_registries" {
+  type        = list(string)
+  description = "Registries permitted for image pulls"
+  default     = null
+}
+
+variable "blocked_registries" {
+  type        = list(string)
+  description = "Registries blocked for image pulls"
+  default     = null
+}
+
+variable "insecure_registries" {
+  type        = list(string)
+  description = "Registries accessed over HTTP or with unverified TLS certificates"
+  default     = null
+}
+
+variable "allowed_registries_for_import" {
+  type        = string
+  description = "JSON-encoded array of registry import locations with domainName and optional insecure"
+  default     = null
+}
+
+variable "registry_additional_trusted_ca" {
+  type        = map(string)
+  description = "Registry hostname to PEM-encoded CA certificate map"
+  default     = null
+}
+
 variable "seaplane_url" {
   type        = string
   description = "Seaplane Platform API base URL"

@@ -126,6 +126,23 @@ The `manifests.GetSeaplane*ManifestsDir()` helpers in `tests/utils/exec/manifest
 
 ## Schema reference
 
+### Registry management
+
+`rhcs_cluster_seaplane` exposes the mutable registry API fields as
+`allowed_registries`, `blocked_registries`, `insecure_registries` (lists of
+strings), `allowed_registries_for_import` (a JSON-encoded array of `domainName`
+and optional `insecure` objects), and `registry_additional_trusted_ca` (a map of
+registry hostname to PEM-encoded CA certificates). These are generated directly
+from the pathbind overrides; the Platform API owns policy and certificate
+validation, and the operator owns the registry CA ConfigMap and its reference.
+There is no Seaplane equivalent of OCM's `platform_allowlist_id`.
+
+The API SDK update removes cluster kubelet settings and `image_content_sources`
+from the public API and generated Terraform schema. The resource documentation
+template records the removed attributes and upgrade requirements. Regeneration
+intentionally excludes unrelated new API fields and keeps existing network
+immutability and additional-principal list behavior.
+
 ### `rhcs_cluster_seaplane`
 
 | Attribute | Type | R/O/C | Immutable | Notes |
@@ -221,7 +238,7 @@ Import format: `<cluster_uuid>/<nodepool_name>`
 | `shared_vpc` | OCM-specific networking model |
 | `external_auth_providers_enabled` | OCM-only |
 | `create_admin_user` / `admin_credentials` | OCM-only |
-| `registry_config` | OCM-managed |
+| `registry_config.platform_allowlist_id` | OCM-managed allowlist identity; Seaplane validates required platform registries directly |
 | `log_forwarders_at_cluster_creation` / `log_forwarder_ids` | OCM-only |
 
 #### Seaplane-only fields (no HCP equivalent)

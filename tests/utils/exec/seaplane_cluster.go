@@ -49,6 +49,11 @@ type SeaplaneClusterArgs struct {
 	HTTPSProxy                  *string            `hcl:"https_proxy"`
 	NoProxy                     *string            `hcl:"no_proxy"`
 	AdditionalAllowedPrincipals *[]string          `hcl:"additional_allowed_principals"`
+	AllowedRegistries           *[]string          `hcl:"allowed_registries"`
+	BlockedRegistries           *[]string          `hcl:"blocked_registries"`
+	InsecureRegistries          *[]string          `hcl:"insecure_registries"`
+	AllowedRegistriesForImport  *string            `hcl:"allowed_registries_for_import"`
+	RegistryAdditionalTrustedCA *map[string]string `hcl:"registry_additional_trusted_ca"`
 }
 
 // SeaplaneClusterOutput holds the Terraform output values from the Seaplane

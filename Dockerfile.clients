@@ -1,6 +1,6 @@
 # Prow presubmit client image: make pre-push-checks.
 # Source is copied at image build (ci-operator builds this image from the PR tree).
-FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832
+FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796321832
 ENV GOTOOLCHAIN=auto
 USER root
 WORKDIR /opt/app-root/src

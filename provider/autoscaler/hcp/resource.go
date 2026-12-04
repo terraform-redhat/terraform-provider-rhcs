@@ -398,19 +398,6 @@ func (r *ClusterAutoscalerResource) Update(ctx context.Context, request resource
 
 	resolveScaleDownEnabled(plan, state)
 
-	_, err := r.collection.Cluster(plan.Cluster.ValueString()).Autoscaler().Get().SendContext(ctx)
-
-	if err != nil {
-		response.Diagnostics.AddError(
-			"Failed getting cluster autoscaler",
-			fmt.Sprintf(
-				"Failed getting autoscaler for cluster '%s': %v",
-				plan.Cluster.ValueString(), err,
-			),
-		)
-		return
-	}
-
 	autoscaler, err := clusterAutoscalerStateToObject(plan)
 	if err != nil {
 		response.Diagnostics.AddError(

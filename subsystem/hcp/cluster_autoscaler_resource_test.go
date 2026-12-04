@@ -294,6 +294,18 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			runOutput.VerifyErrorContainsSubstring("must have at most 2 decimal places")
 		})
 
+		It("fails if the max free difference ratio rounds to two decimal places", func() {
+			Terraform.Source(`
+				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
+					cluster = "123"
+					max_free_difference_ratio = "0.150000000001"
+				}
+			`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("must have at most 2 decimal places")
+		})
+
 		It("accepts a max free difference ratio with two decimal places", func() {
 			TestServer.AppendHandlers(
 				CombineHandlers(
@@ -453,12 +465,6 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 		})
 
 		It("rejects other scale down settings while disabled", func() {
-			TestServer.AppendHandlers(
-				CombineHandlers(
-					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123"),
-					RespondWithJSON(http.StatusOK, `{"id":"123","state":"ready"}`),
-				),
-			)
 			Terraform.Source(`
 				resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
 					cluster = "123"
@@ -899,6 +905,7 @@ var _ = Describe("Hcp Cluster Autoscaler", func() {
 			))
 
 			Expect(Terraform.Destroy().ExitCode).To(BeZero())
+			Expect(receivedMethodCount(http.MethodDelete)).To(Equal(1))
 		})
 
 		It("treats a missing autoscaler as already reset", func() {

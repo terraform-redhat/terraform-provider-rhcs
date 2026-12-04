@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -141,13 +142,15 @@ func StringMaxDecimalPlacesValidator(desc string, places int) validator.String {
 			return
 		}
 
-		number, err := strconv.ParseFloat(attribute.ValueString(), 64)
-		if err != nil {
+		// Exact decimal arithmetic: a float tolerance accepts "0.150000000001" for two
+		// places, and the provider sends the string as configured.
+		number, ok := new(big.Rat).SetString(attribute.ValueString())
+		if !ok {
 			return
 		}
 
-		scale := math.Pow(10, float64(places))
-		if math.Abs(number*scale-math.Round(number*scale)) > 1e-9 {
+		scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(places)), nil)
+		if !new(big.Rat).Mul(number, new(big.Rat).SetInt(scale)).IsInt() {
 			resp.Diagnostics.AddAttributeError(
 				req.Path,
 				"Too many decimal places",

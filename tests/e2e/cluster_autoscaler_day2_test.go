@@ -40,6 +40,17 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 	})
 	AfterEach(func() {
 		By("Recover clusterautoscaler")
+		if profileHandler.Profile().IsHCP() {
+			// An HCP cluster keeps its autoscaler for the cluster's lifetime and destroying the
+			// resource only removes it from state, so restoring the saved values is the cleanup.
+			if clusterAutoScalerBodyForRecreate == nil {
+				return
+			}
+			recreateAutoscaler, err := cms.PatchClusterAutoscaler(cms.RHCSConnection, clusterID, clusterAutoScalerBodyForRecreate)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(recreateAutoscaler.Status()).To(Equal(http.StatusOK))
+			return
+		}
 		clusterAutoscalerAfter, _ := cms.RetrieveClusterAutoscaler(cms.RHCSConnection, clusterID)
 		if (clusterAutoscalerAfter.Status() == clusterAutoscalerStatusBefore) && clusterAutoscalerStatusBefore != http.StatusNotFound {
 			recreateAutoscaler, err := cms.PatchClusterAutoscaler(cms.RHCSConnection, clusterID, clusterAutoScalerBodyForRecreate)
@@ -146,90 +157,7 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 		Expect(caResponse.Body().ScaleDown().Enabled()).To(Equal(caOut.Enabled))
 	})
 
-	It("can be created/edited/deleted to HCP cluster - [id:72524][id:72525]",
-		ci.High, ci.Exclude, // Delete and create cluster autoscaler are not currently supported for HCP
-		func() {
-			if !profileHandler.Profile().IsHCP() {
-				Skip("Test can run only on Hosted cluster")
-			}
-
-			var err error
-			caService, err = profileHandler.Services().GetClusterAutoscalerService()
-			Expect(err).NotTo(HaveOccurred())
-
-			if clusterAutoscalerStatusBefore == http.StatusOK {
-				By("Delete current cluster autoscaler")
-				caDeleteBody, err := cms.DeleteClusterAutoscaler(cms.RHCSConnection, clusterID)
-				Expect(err).NotTo(HaveOccurred())
-				Expect(caDeleteBody.Status()).To(Equal(http.StatusNoContent))
-			}
-
-			By("Add autoscaler to cluster")
-			maxNodesTotal := 10
-			resourceLimits := &exec.ResourceLimits{
-				MaxNodesTotal: new(maxNodesTotal),
-			}
-			maxPodGracePeriod := 600
-			podPriorityThreshold := -10
-			maxNodeProvisionTime := "1h"
-			clusterAutoscalerArgs := &exec.ClusterAutoscalerArgs{
-				Cluster:              new(clusterID),
-				MaxPodGracePeriod:    new(maxPodGracePeriod),
-				PodPriorityThreshold: new(podPriorityThreshold),
-				MaxNodeProvisionTime: new(maxNodeProvisionTime),
-				ResourceLimits:       resourceLimits,
-			}
-			_, err = caService.Apply(clusterAutoscalerArgs)
-			Expect(err).ToNot(HaveOccurred())
-			_, err = caService.Output()
-			Expect(err).ToNot(HaveOccurred())
-
-			By("Verify autoscaler attributes")
-			caOut, err := caService.Output()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(caOut.MaxPodGracePeriod).To(Equal(maxPodGracePeriod))
-			Expect(caOut.PodPriorityThreshold).To(Equal(podPriorityThreshold))
-			Expect(caOut.MaxNodeProvisionTime).To(Equal(maxNodeProvisionTime))
-			Expect(caOut.MaxNodesTotal).To(Equal(maxNodesTotal))
-
-			By("Edit cluster autoscaler")
-			maxNodesTotal = 20
-			resourceLimits = &exec.ResourceLimits{
-				MaxNodesTotal: new(maxNodesTotal),
-			}
-			maxPodGracePeriod = 650
-			podPriorityThreshold = 3
-			maxNodeProvisionTime = "60m"
-
-			clusterAutoscalerArgs.MaxPodGracePeriod = new(maxPodGracePeriod)
-			clusterAutoscalerArgs.PodPriorityThreshold = new(podPriorityThreshold)
-			clusterAutoscalerArgs.MaxNodeProvisionTime = new(maxNodeProvisionTime)
-			clusterAutoscalerArgs.ResourceLimits = resourceLimits
-			_, err = caService.Apply(clusterAutoscalerArgs)
-			Expect(err).ToNot(HaveOccurred())
-			_, err = caService.Output()
-			Expect(err).ToNot(HaveOccurred())
-
-			By("Verify autoscaler attributes")
-			caOut, err = caService.Output()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(caOut.MaxPodGracePeriod).To(Equal(maxPodGracePeriod))
-			Expect(caOut.PodPriorityThreshold).To(Equal(podPriorityThreshold))
-			Expect(caOut.MaxNodeProvisionTime).To(Equal(maxNodeProvisionTime))
-			Expect(caOut.MaxNodesTotal).To(Equal(maxNodesTotal))
-
-			By("Destroy autoscaler")
-			_, err = caService.Destroy()
-			Expect(err).ToNot(HaveOccurred())
-
-			By("Check autoscaler is gone")
-			caResponse, err := cms.RetrieveClusterAutoscaler(cms.RHCSConnection, clusterID)
-			Expect(err).To(HaveOccurred())
-			Expect(caResponse.Status()).To(Equal(http.StatusNotFound))
-		})
-
-	// Delete and create cluster autoscaler are not currently supported for HCP
-	It("can be validated against HCP cluster - [id:72526]", ci.Medium, ci.Exclude, func() {
+	It("can be created/edited/deleted to HCP cluster - [id:72524][id:72525]", ci.High, func() {
 		if !profileHandler.Profile().IsHCP() {
 			Skip("Test can run only on Hosted cluster")
 		}
@@ -238,41 +166,274 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 		caService, err = profileHandler.Services().GetClusterAutoscalerService()
 		Expect(err).NotTo(HaveOccurred())
 
-		if clusterAutoscalerStatusBefore == http.StatusOK {
-			By("Delete current cluster autoscaler")
-			caDeleteBody, err := cms.DeleteClusterAutoscaler(cms.RHCSConnection, clusterID)
+		// The Phase-2 settings need Clusters Service support on OpenShift 4.20 or newer. They run
+		// unconditionally on those clusters: a backend that has not shipped the allowlist yet is
+		// expected to fail the case (ROSAENG-76355).
+		supportsPhase2, err := cms.SupportsHCPAutoscalerSettings(cms.RHCSConnection, clusterID)
+		Expect(err).NotTo(HaveOccurred())
+
+		noDrift := func(args *exec.ClusterAutoscalerArgs) {
+			planOutput, err := caService.Plan(args)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(caDeleteBody.Status()).To(Equal(http.StatusNoContent))
+			Expect(planOutput).To(ContainSubstring("No changes. Your infrastructure matches the configuration."))
+		}
+		retrieveAutoscalerBody := func() *cmsv1.ClusterAutoscaler {
+			caResponse, err := cms.RetrieveClusterAutoscaler(cms.RHCSConnection, clusterID)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(caResponse.Status()).To(Equal(http.StatusOK))
+			return caResponse.Body()
 		}
 
-		By("Try to create tuning config with empty cluster ID")
-		args := &exec.ClusterAutoscalerArgs{
-			Cluster:        helper.EmptyStringPointer,
-			ResourceLimits: &exec.ResourceLimits{},
+		By("Adopt the values the API persists for a cluster-only configuration")
+		clusterAutoscalerArgs := &exec.ClusterAutoscalerArgs{
+			Cluster: new(clusterID),
 		}
+		_, err = caService.Apply(clusterAutoscalerArgs)
+		Expect(err).ToNot(HaveOccurred())
+		noDrift(clusterAutoscalerArgs)
+		_, backendDefaultPersisted := retrieveAutoscalerBody().GetMaxPodGracePeriod()
+		Expect(backendDefaultPersisted).To(BeTrue(), "the autoscaler should persist a default max_pod_grace_period")
+
+		By("Set every autoscaler attribute")
+		maxNodesTotal := 10
+		maxPodGracePeriod := 600
+		podPriorityThreshold := -10
+		maxNodeProvisionTime := "1h"
+		balancingIgnoredLabels := []string{"topology.ebs.csi.aws.com/zone"}
+		expanders := []string{"Priority", "LeastWaste"}
+		maxFreeDifferenceRatio := "0.1"
+		kubeClientQPS := 200
+		kubeClientBurst := 300
+
+		clusterAutoscalerArgs = &exec.ClusterAutoscalerArgs{
+			Cluster:              new(clusterID),
+			MaxPodGracePeriod:    new(maxPodGracePeriod),
+			PodPriorityThreshold: new(podPriorityThreshold),
+			MaxNodeProvisionTime: new(maxNodeProvisionTime),
+			ResourceLimits: &exec.ResourceLimits{
+				MaxNodesTotal: new(maxNodesTotal),
+			},
+		}
+		if supportsPhase2 {
+			clusterAutoscalerArgs.BalancingIgnoredLabels = &balancingIgnoredLabels
+			clusterAutoscalerArgs.Expanders = &expanders
+			clusterAutoscalerArgs.MaxFreeDifferenceRatio = new(maxFreeDifferenceRatio)
+			clusterAutoscalerArgs.KubeClientQPS = new(kubeClientQPS)
+			clusterAutoscalerArgs.KubeClientBurst = new(kubeClientBurst)
+			clusterAutoscalerArgs.ScaleDown = &exec.ScaleDown{
+				Enabled:              new(true),
+				UnneededTime:         new("10m"),
+				UtilizationThreshold: new("0.5"),
+				DelayAfterAdd:        new("1m"),
+				DelayAfterDelete:     new("2m"),
+				DelayAfterFailure:    new("3m"),
+			}
+		}
+		_, err = caService.Apply(clusterAutoscalerArgs)
+		Expect(err).ToNot(HaveOccurred())
+		noDrift(clusterAutoscalerArgs)
+
+		By("Verify the autoscaler attributes in OCM")
+		caBody := retrieveAutoscalerBody()
+		Expect(caBody.MaxPodGracePeriod()).To(Equal(maxPodGracePeriod))
+		Expect(caBody.PodPriorityThreshold()).To(Equal(podPriorityThreshold))
+		Expect(caBody.MaxNodeProvisionTime()).To(Equal(maxNodeProvisionTime))
+		Expect(caBody.ResourceLimits().MaxNodesTotal()).To(Equal(maxNodesTotal))
+		if supportsPhase2 {
+			Expect(caBody.BalancingIgnoredLabels()).To(Equal(balancingIgnoredLabels))
+			Expect(caBody.Expanders()).To(Equal(expanders))
+			Expect(caBody.MaxFreeDifferenceRatio()).To(Equal(maxFreeDifferenceRatio))
+			Expect(caBody.KubeClientQPS()).To(Equal(kubeClientQPS))
+			Expect(caBody.KubeClientBurst()).To(Equal(kubeClientBurst))
+			scaleDown := caBody.ScaleDown()
+			Expect(scaleDown).NotTo(BeNil())
+			Expect(scaleDown.Enabled()).To(BeTrue())
+			Expect(scaleDown.UnneededTime()).To(Equal("10m"))
+			Expect(scaleDown.UtilizationThreshold()).To(Equal("0.5"))
+			Expect(scaleDown.DelayAfterAdd()).To(Equal("1m"))
+			Expect(scaleDown.DelayAfterDelete()).To(Equal("2m"))
+			Expect(scaleDown.DelayAfterFailure()).To(Equal("3m"))
+		}
+
+		By("Edit the autoscaler settings")
+		maxNodesTotal = 20
+		maxPodGracePeriod = 650
+		podPriorityThreshold = 3
+		maxNodeProvisionTime = "60m"
+		clusterAutoscalerArgs.MaxPodGracePeriod = new(maxPodGracePeriod)
+		clusterAutoscalerArgs.PodPriorityThreshold = new(podPriorityThreshold)
+		clusterAutoscalerArgs.MaxNodeProvisionTime = new(maxNodeProvisionTime)
+		clusterAutoscalerArgs.ResourceLimits = &exec.ResourceLimits{
+			MaxNodesTotal: new(maxNodesTotal),
+		}
+		if supportsPhase2 {
+			expanders = []string{"LeastWaste", "Priority"}
+			clusterAutoscalerArgs.Expanders = &expanders
+		}
+		_, err = caService.Apply(clusterAutoscalerArgs)
+		Expect(err).ToNot(HaveOccurred())
+		noDrift(clusterAutoscalerArgs)
+
+		By("Verify the edited autoscaler attributes in OCM")
+		caBody = retrieveAutoscalerBody()
+		Expect(caBody.MaxPodGracePeriod()).To(Equal(maxPodGracePeriod))
+		Expect(caBody.PodPriorityThreshold()).To(Equal(podPriorityThreshold))
+		Expect(caBody.MaxNodeProvisionTime()).To(Equal(maxNodeProvisionTime))
+		Expect(caBody.ResourceLimits().MaxNodesTotal()).To(Equal(maxNodesTotal))
+		if supportsPhase2 {
+			Expect(caBody.Expanders()).To(Equal(expanders))
+		}
+
+		By("Remove configured settings and keep the remote values")
+		removedMaxPodGracePeriod := retrieveAutoscalerBody().MaxPodGracePeriod()
+		clusterAutoscalerArgs.MaxPodGracePeriod = nil
+		clusterAutoscalerArgs.BalancingIgnoredLabels = nil
+		_, err = caService.Apply(clusterAutoscalerArgs)
+		Expect(err).ToNot(HaveOccurred())
+		noDrift(clusterAutoscalerArgs)
+		caBody = retrieveAutoscalerBody()
+		Expect(caBody.MaxPodGracePeriod()).To(Equal(removedMaxPodGracePeriod))
+		if supportsPhase2 {
+			Expect(caBody.BalancingIgnoredLabels()).To(Equal(balancingIgnoredLabels))
+		}
+
+		if supportsPhase2 {
+			By("Disable scale down with a sparse configuration")
+			clusterAutoscalerArgs.ScaleDown = &exec.ScaleDown{Enabled: new(false)}
+			_, err = caService.Apply(clusterAutoscalerArgs)
+			Expect(err).ToNot(HaveOccurred())
+			noDrift(clusterAutoscalerArgs)
+			scaleDown := retrieveAutoscalerBody().ScaleDown()
+			Expect(scaleDown).NotTo(BeNil())
+			Expect(scaleDown.Enabled()).To(BeFalse())
+			Expect(scaleDown.UnneededTime()).To(BeEmpty())
+			Expect(scaleDown.UtilizationThreshold()).To(BeEmpty())
+			Expect(scaleDown.DelayAfterAdd()).To(BeEmpty())
+			Expect(scaleDown.DelayAfterDelete()).To(BeEmpty())
+			Expect(scaleDown.DelayAfterFailure()).To(BeEmpty())
+
+			By("Reject other scale down settings while scale down is disabled")
+			clusterAutoscalerArgs.ScaleDown = &exec.ScaleDown{Enabled: new(false), UnneededTime: new("10m")}
+			_, err = caService.Apply(clusterAutoscalerArgs)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("scale down cannot be disabled while unneeded_time is set"))
+			clusterAutoscalerArgs.ScaleDown = &exec.ScaleDown{Enabled: new(false)}
+		}
+
+		By("Destroy the resource and keep the autoscaler in OCM")
+		beforeDestroy := retrieveAutoscalerBody()
+		destroyOutput, err := caService.Destroy()
+		Expect(err).ToNot(HaveOccurred())
+		Expect(destroyOutput).To(ContainSubstring("Cannot delete Hosted CP cluster autoscaler"))
+		caAfterDestroy := retrieveAutoscalerBody()
+		Expect(caAfterDestroy.MaxPodGracePeriod()).To(Equal(beforeDestroy.MaxPodGracePeriod()))
+		Expect(caAfterDestroy.ResourceLimits().MaxNodesTotal()).To(Equal(maxNodesTotal))
+
+		By("Import the autoscaler and confirm a clean plan")
+		_, err = caService.Import("rhcs_hcp_cluster_autoscaler", clusterID)
+		Expect(err).ToNot(HaveOccurred())
+		noDrift(clusterAutoscalerArgs)
+
+		By("Update the imported autoscaler")
+		maxNodesTotal = 25
+		clusterAutoscalerArgs.ResourceLimits = &exec.ResourceLimits{
+			MaxNodesTotal: new(maxNodesTotal),
+		}
+		_, err = caService.Apply(clusterAutoscalerArgs)
+		Expect(err).ToNot(HaveOccurred())
+		noDrift(clusterAutoscalerArgs)
+		Expect(retrieveAutoscalerBody().ResourceLimits().MaxNodesTotal()).To(Equal(maxNodesTotal))
+
+		By("Destroy the imported resource from state")
+		_, err = caService.Destroy()
+		Expect(err).ToNot(HaveOccurred())
+	})
+
+	It("can reset the autoscaler to its defaults on destroy", ci.High, func() {
+		if !profileHandler.Profile().IsHCP() {
+			Skip("Test can run only on Hosted cluster")
+		}
+
+		var err error
+		caService, err = profileHandler.Services().GetClusterAutoscalerService()
+		Expect(err).NotTo(HaveOccurred())
+
+		retrieveAutoscalerBody := func() *cmsv1.ClusterAutoscaler {
+			caResponse, err := cms.RetrieveClusterAutoscaler(cms.RHCSConnection, clusterID)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(caResponse.Status()).To(Equal(http.StatusOK))
+			return caResponse.Body()
+		}
+
+		// Values that the defaults cannot plausibly already be, so a reset is distinguishable
+		// from a state-only destroy that leaves the remote values alone. Integers avoid the
+		// string canonicalization the one-setting case already covers.
+		maxPodGracePeriod := 749
+		maxNodesTotal := 3
+		clusterAutoscalerArgs := &exec.ClusterAutoscalerArgs{
+			Cluster:           new(clusterID),
+			MaxPodGracePeriod: new(maxPodGracePeriod),
+			ResourceLimits: &exec.ResourceLimits{
+				MaxNodesTotal: new(maxNodesTotal),
+			},
+			ResetOnDestroy: new(true),
+		}
+		_, err = caService.Apply(clusterAutoscalerArgs)
+		Expect(err).ToNot(HaveOccurred())
+
+		By("Confirm the configured values before destroying")
+		caBody := retrieveAutoscalerBody()
+		Expect(caBody.MaxPodGracePeriod()).To(Equal(maxPodGracePeriod))
+
+		By("Destroy the resource and reset the autoscaler")
+		destroyOutput, err := caService.Destroy()
+		Expect(err).ToNot(HaveOccurred())
+		Expect(destroyOutput).ToNot(ContainSubstring("Cannot delete Hosted CP cluster autoscaler"))
+
+		By("Confirm the autoscaler still exists with its defaults restored")
+		caBody = retrieveAutoscalerBody()
+		Expect(caBody.MaxPodGracePeriod()).ToNot(Equal(maxPodGracePeriod))
+		if caBody.ResourceLimits() != nil {
+			Expect(caBody.ResourceLimits().MaxNodesTotal()).ToNot(Equal(maxNodesTotal))
+		}
+	})
+
+	It("can be validated against HCP cluster - [id:72526]", ci.Medium, func() {
+		if !profileHandler.Profile().IsHCP() {
+			Skip("Test can run only on Hosted cluster")
+		}
+
+		var err error
+		caService, err = profileHandler.Services().GetClusterAutoscalerService()
+		Expect(err).NotTo(HaveOccurred())
+
+		defaultClusterAutoscalerArgs := func() *exec.ClusterAutoscalerArgs {
+			return &exec.ClusterAutoscalerArgs{
+				Cluster:        new(clusterID),
+				ResourceLimits: &exec.ResourceLimits{},
+			}
+		}
+
+		By("Try to create autoscaler with empty cluster ID")
+		args := defaultClusterAutoscalerArgs()
+		args.Cluster = helper.EmptyStringPointer
 		_, err = caService.Apply(args)
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("Attribute cluster cluster ID may not be empty/blank string, got:"))
 
-		By("Try to create tuning config with wrong cluster ID")
-		value := "wrong"
-		args = &exec.ClusterAutoscalerArgs{
-			Cluster:        new(value),
-			ResourceLimits: &exec.ResourceLimits{},
-		}
+		By("Try to create autoscaler with wrong cluster ID")
+		args = defaultClusterAutoscalerArgs()
+		args.Cluster = new("wrong")
 		_, err = caService.Apply(args)
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("Cluster 'wrong' not found"))
 
 		By("Create Autoscaler")
-		args = &exec.ClusterAutoscalerArgs{
-			Cluster:        new(clusterID),
-			ResourceLimits: &exec.ResourceLimits{},
-		}
+		args = defaultClusterAutoscalerArgs()
 		_, err = caService.Apply(args)
 		Expect(err).ToNot(HaveOccurred())
 
-		By("Try to edit cluster with other cluster ID")
+		By("Try to edit autoscaler with other cluster ID")
 		clustersResp, err := cms.ListClusters(cms.RHCSConnection)
 		Expect(err).ToNot(HaveOccurred())
 		var otherClusterID string
@@ -283,10 +444,8 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 			}
 		}
 		if otherClusterID != "" {
-			args = &exec.ClusterAutoscalerArgs{
-				Cluster:        new(otherClusterID),
-				ResourceLimits: &exec.ResourceLimits{},
-			}
+			args = defaultClusterAutoscalerArgs()
+			args.Cluster = new(otherClusterID)
 			_, err = caService.Apply(args)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("Attribute cluster, cannot be changed from"))
@@ -295,14 +454,83 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 		}
 
 		By("Try to edit autoscaler `max_node_provision_time` with negative value")
-		args = &exec.ClusterAutoscalerArgs{
-			Cluster:              new(clusterID),
-			MaxNodeProvisionTime: new("-1h"),
-			ResourceLimits:       &exec.ResourceLimits{},
-		}
+		args = defaultClusterAutoscalerArgs()
+		args.MaxNodeProvisionTime = new("-1h")
 		_, err = caService.Apply(args)
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("Only positive durations are allowed"))
+
+		// The Phase-2 validators run before any API request, so they can be checked on any
+		// cluster version even though the API only stores the values on 4.20 or newer.
+		By("Try to edit autoscaler `expanders` with an unsupported value")
+		args = defaultClusterAutoscalerArgs()
+		args.Expanders = &[]string{"priority"}
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("must be one of"))
+
+		By("Try to edit autoscaler `expanders` with a duplicate value")
+		args = defaultClusterAutoscalerArgs()
+		args.Expanders = &[]string{"Priority", "Priority"}
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("Duplicate List Value"))
+
+		By("Try to edit autoscaler `expanders` with Random not last")
+		args = defaultClusterAutoscalerArgs()
+		args.Expanders = &[]string{"Random", "Priority"}
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("must be the last entry"))
+
+		By("Try to edit autoscaler `expanders` with too many entries")
+		args = defaultClusterAutoscalerArgs()
+		args.Expanders = &[]string{"Priority", "LeastWaste", "Random", "Priority"}
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("at least 1 elements and at most 3 elements"))
+
+		By("Try to edit autoscaler `max_free_difference_ratio` out of range")
+		args = defaultClusterAutoscalerArgs()
+		args.MaxFreeDifferenceRatio = new("1.5")
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("is out of range"))
+
+		By("Try to edit autoscaler `max_free_difference_ratio` with a non numeric value")
+		args = defaultClusterAutoscalerArgs()
+		args.MaxFreeDifferenceRatio = new("ten")
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("cannot be parsed to a float value"))
+
+		By("Try to edit autoscaler `max_free_difference_ratio` with more than two decimal places")
+		args = defaultClusterAutoscalerArgs()
+		args.MaxFreeDifferenceRatio = new("0.123")
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("must have at most 2 decimal places"))
+
+		By("Try to edit autoscaler `kube_client_qps` out of range")
+		args = defaultClusterAutoscalerArgs()
+		args.KubeClientQPS = new(1001)
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("Attribute kube_client_qps value must be between -1 and 1000"))
+
+		By("Try to edit autoscaler `kube_client_burst` out of range")
+		args = defaultClusterAutoscalerArgs()
+		args.KubeClientBurst = new(0)
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("Attribute kube_client_burst value must be between 1 and 2000"))
+
+		By("Try to edit autoscaler with scale down disabled and another scale down setting")
+		args = defaultClusterAutoscalerArgs()
+		args.ScaleDown = &exec.ScaleDown{Enabled: new(false), UnneededTime: new("10m")}
+		_, err = caService.Apply(args)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("scale down cannot be disabled while unneeded_time is set"))
 	})
 
 	It("can be validated against Classic cluster - [id:76199]", ci.Medium, func() {

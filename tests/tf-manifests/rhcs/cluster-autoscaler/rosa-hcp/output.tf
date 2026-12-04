@@ -14,6 +14,5 @@ output "max_node_provision_time" {
   value = rhcs_hcp_cluster_autoscaler.cluster_autoscaler.max_node_provision_time
 }
 output "max_nodes_total" {
-  value = rhcs_hcp_cluster_autoscaler.cluster_autoscaler.resource_limits.max_nodes_total
+  value = try(rhcs_hcp_cluster_autoscaler.cluster_autoscaler.resource_limits.max_nodes_total, null)
 }
-

@@ -93,7 +93,7 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 				Optional:    true,
 				Computed:    true,
 				PlanModifiers: []planmodifier.Int64{
-					int64planmodifier.UseStateForUnknown(),
+					int64planmodifier.UseNonNullStateForUnknown(),
 				},
 				Validators: []validator.Int64{int64validator.AtLeast(0)},
 			},
@@ -103,7 +103,7 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 				Optional: true,
 				Computed: true,
 				PlanModifiers: []planmodifier.Int64{
-					int64planmodifier.UseStateForUnknown(),
+					int64planmodifier.UseNonNullStateForUnknown(),
 				},
 			},
 			"max_node_provision_time": schema.StringAttribute{
@@ -111,7 +111,7 @@ func (r *ClusterAutoscalerResource) Schema(ctx context.Context, req resource.Sch
 				Optional:    true,
 				Computed:    true,
 				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.UseStateForUnknown(),
+					stringplanmodifier.UseNonNullStateForUnknown(),
 				},
 				Validators: []validator.String{autoscaler.PositiveDurationStringValidator("max node provision time validation")},
 			},

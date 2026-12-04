@@ -86,8 +86,17 @@ reservation the internal HostedCluster name is derived from the reservation UID
 (`HostedClusterNameFromDNSReservation`), so the customer-facing name keeps the
 full DNS-1123 label budget (up to 63 characters).
 
+### Day 2 image mirrors use bespoke API endpoints
+`rhcs_image_mirror_seaplane` manages ImageDigestMirrorSet entries through
+`/api/v0/clusters/{id}/image_mirrors`, which the generated clientset does not
+expose yet. The provider therefore uses a plain `http.Client` carrying the same
+SigV4 transport (`ProviderSharedData.SeaplaneHTTPClient`) instead of a generated
+typed client. `id`, `type`, and `source` are immutable on the API; only
+`mirrors` is replaced by PATCH. The cluster must be `Ready`, because image
+mirrors are Day 2 configuration.
+
 ### Import state
-Both resources implement `ResourceWithImportState`. The cluster resource imports by cluster UUID. The nodepool resource imports by `<cluster_uuid>/<nodepool_name>`.
+Both resources implement `ResourceWithImportState`. The cluster resource imports by cluster UUID. The nodepool resource imports by `<cluster_uuid>/<nodepool_name>`. The image mirror resource imports by `<cluster_name>/<mirror_id>`.
 
 ## File layout
 
@@ -98,7 +107,12 @@ provider/seaplane/
 ├── nodepool_handler.go       # rhcs_nodepool_seaplane handler and validation
 ├── dnsdomain_resource.go     # rhcs_dns_domain_seaplane — Schema, CRUD, ImportState
 ├── dnsdomain_client.go       # Platform API DNS-domain reservation client
-└── dnsdomain_resource_test.go
+├── dnsdomain_resource_test.go
+├── image_mirror_resource.go  # rhcs_image_mirror_seaplane — Schema, CRUD, ImportState
+├── image_mirror_data_source.go # rhcs_image_mirrors_seaplane — list endpoint
+├── image_mirror_state.go     # Terraform state struct
+├── image_mirror_client.go    # bespoke /api/v0 image_mirrors client (SigV4 transport)
+└── image_mirror_client_test.go
 
 tests/e2e/seaplane/
 ├── suite_test.go             # Ginkgo suite registration (TestSeaplaneSanity)
@@ -160,6 +174,30 @@ R=Required, O=Optional, C=Computed.
 | `phase` | string | C | — | Reservation lifecycle phase; create waits for `Ready` |
 
 Import format: the reservation name.
+
+### `rhcs_image_mirror_seaplane`
+
+| Attribute | Type | R/O/C | Immutable | Notes |
+|---|---|---|---|---|
+| `cluster_name` | string | R | yes | Parent cluster name (`metadata.name`); the cluster must be `Ready` |
+| `id` | string | R | yes | Customer-provided mirror id; lowercase alphanumeric or `-`, max 63 characters |
+| `type` | string | O | yes | Only `digest`; defaults to `digest` |
+| `source` | string | R | yes | Canonical registry repository that is mirrored |
+| `mirrors` | list(string) | R | no | Replacing the list updates the entry in place |
+| `creation_timestamp` | string | C | — | RFC3339 creation time reported by the API |
+| `last_update_timestamp` | string | C | — | RFC3339 last update time reported by the API |
+
+Import format: `cluster_name/mirror_id`.
+
+### `rhcs_image_mirrors_seaplane`
+
+Data source that lists the image mirrors configured on a cluster through the
+same `/api/v0/clusters/{id}/image_mirrors` endpoint.
+
+| Attribute | Type | R/O/C | Notes |
+|---|---|---|---|
+| `cluster_name` | string | R | Parent cluster name (`metadata.name`) |
+| `image_mirrors` | list(object) | C | `id`, `type`, `source`, `mirrors`, `creation_timestamp`, `last_update_timestamp` per entry |
 
 ### `rhcs_nodepool_seaplane`
 
@@ -304,6 +342,9 @@ This decision is part of the feature's E2E coverage requirement: a matching HCP 
 | E2E Seaplane-specific | `tests/e2e/seaplane/` | Full Seaplane cluster create/read/destroy cycle with VPC, IAM, and nodepools; proxy behavior and scheduler-profile configuration |
 | Subsystem (DNS domain) | `subsystem/seaplane/dnsdomain_resource_test.go` | DNS-domain CRUD and import through the local Platform API stub |
 | E2E (DNS domain) | `tests/e2e/dns_test.go` | Create and destroy through the generic Classic/HCP/Seaplane DNS manifest |
+| Unit (image mirrors) | `provider/seaplane/image_mirror_client_test.go` | Request shape, 404 handling, update payload, and API error surfacing for the bespoke image_mirrors client |
+| Subsystem (image mirrors) | `subsystem/seaplane/image_mirror_resource_test.go` | Image-mirror create/update/refresh/delete, import, and the list data source through the local Platform API stub |
+| E2E (image mirrors) | `tests/e2e/seaplane/image_mirror_test.go` | Day 2 create, update, refresh, and delete on a Ready Seaplane cluster (`ci.FeatureImageMirror`) |
 
 Run the E2E suite:
 ```

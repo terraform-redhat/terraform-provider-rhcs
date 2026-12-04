@@ -19,6 +19,8 @@ package autoscaler
 import (
 	"context"
 	"fmt"
+	"math"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +56,9 @@ func StringFloatRangeValidator(desc string, min float64, max float64) validator.
 			return
 		}
 
-		if number < min || number > max {
+		// ParseFloat accepts "NaN" and "Inf"; both comparisons are false for NaN, so they
+		// must be rejected explicitly or the value reaches the API as an invalid number.
+		if math.IsNaN(number) || math.IsInf(number, 0) || number < min || number > max {
 			resp.Diagnostics.AddAttributeError(
 				req.Path,
 				"Value out of range",
@@ -94,6 +98,66 @@ func RangeValidator(desc string) validator.Object {
 				)
 			}
 		})
+}
+
+// ExpandersOrderValidator rejects a list where Random is not the last strategy. Random
+// resolves all remaining ties, so the API requires it last when it is combined with others.
+func ExpandersOrderValidator(desc string) validator.List {
+	return attrvalidators.NewListValidator(desc, func(
+		ctx context.Context, req validator.ListRequest, resp *validator.ListResponse,
+	) {
+		if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+			return
+		}
+
+		var values []types.String
+		resp.Diagnostics.Append(req.ConfigValue.ElementsAs(ctx, &values, false)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+
+		for index, value := range values {
+			if value.ValueString() == "Random" && index != len(values)-1 {
+				resp.Diagnostics.AddAttributeError(
+					req.Path,
+					"Invalid expander order",
+					"Expander 'Random' resolves all remaining ties and must be the last entry",
+				)
+			}
+		}
+	})
+}
+
+// StringMaxDecimalPlacesValidator rejects a value with more decimal places than the API accepts.
+// The check is on the parsed value, so "0.500" carries the same precision as "0.5".
+func StringMaxDecimalPlacesValidator(desc string, places int) validator.String {
+	return attrvalidators.NewStringValidator(desc, func(
+		ctx context.Context, req validator.StringRequest, resp *validator.StringResponse,
+	) {
+		attribute := &types.String{}
+		diag := req.Config.GetAttribute(ctx, req.Path, attribute)
+
+		if diag.HasError() || attribute.IsNull() || attribute.IsUnknown() {
+			// No value to validate, or the range validator already reported it.
+			return
+		}
+
+		// Exact decimal arithmetic: a float tolerance accepts "0.150000000001" for two
+		// places, and the provider sends the string as configured.
+		number, ok := new(big.Rat).SetString(attribute.ValueString())
+		if !ok {
+			return
+		}
+
+		scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(places)), nil)
+		if !new(big.Rat).Mul(number, new(big.Rat).SetInt(scale)).IsInt() {
+			resp.Diagnostics.AddAttributeError(
+				req.Path,
+				"Too many decimal places",
+				fmt.Sprintf("Value '%s' must have at most %d decimal places", attribute.ValueString(), places),
+			)
+		}
+	})
 }
 
 func PositiveDurationStringValidator(desc string) validator.String {

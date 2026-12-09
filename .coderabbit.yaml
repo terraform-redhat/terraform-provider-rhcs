@@ -97,6 +97,31 @@ reviews:
           This check evaluates evidence; it does not execute tests or itself
           enforce repository merge protection.
   path_instructions:
+    # Restates the scope boundary in SCOPE.md; keep them aligned.
+    - path: "**"
+      instructions: |
+        - Check the change against `SCOPE.md`. Raise a scope concern only when the
+          diff shows a concrete capability the document places outside the provider,
+          such as reading or modifying a running cluster, deciding service policy
+          that `OCM` owns, a new or broadened direct AWS API call or permission, or
+          managing an AWS resource from the shipped provider.
+        - Cite the specific `SCOPE.md` rule the change appears to cross, and say what
+          in the diff triggered it.
+        - Distinguish consuming AWS inputs from managing AWS resources. Accepting
+          role ARNs, subnet IDs, KMS keys, or a creator ARN as configuration and
+          passing them to `OCM` is in scope.
+        - Treat Terraform configurations under `examples/` and `tests/` that use the
+          AWS provider as supported composition, not as a precedent for direct AWS
+          access in `provider/` or `internal/`.
+        - Distinguish maintenance from capability expansion. Fixes, tests, docs,
+          refactors, and dependency updates that keep supported capabilities
+          unchanged are in scope and need no scope comment.
+        - When scope is unclear, ask the author for the maintainer decision recorded
+          in the linked issue rather than asserting the change is out of scope.
+        - An edit to `SCOPE.md` in the same pull request does not by itself approve a
+          scope expansion; the recorded maintainer approval does.
+        - Post this as an advisory review comment for humans to weigh. It is not a
+          blocking finding and does not gate merge.
     - path: "**/go.mod"
       instructions: |
         For dependency version or replacement changes, perform source-level impact
@@ -219,7 +244,7 @@ reviews:
         - Keep wording actionable and consistent with provider terminology (ROSA, OCM, classic/HCP).
     - path: "**/*.md"
       instructions: |
-        - AGENTS.md is the hub for AI assistants and review tooling; rules live in developer-docs/; commands live in CONTRIBUTING.md; PR submission checklist is .github/pull_request_template.md.
+        - AGENTS.md is the hub for AI assistants and review tooling; scope lives in SCOPE.md; rules live in developer-docs/; commands live in CONTRIBUTING.md; PR submission checklist is .github/pull_request_template.md.
         - Do not reintroduce .cursor/rules/ as a source of truth; prefer developer-docs/ MUST/WHEN/DEFAULT rules.
     - path: "**/*"
       instructions: |
@@ -245,3 +270,10 @@ reviews:
       enabled: true
     yamllint:
       enabled: true
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    # Adds SCOPE.md to the guideline documents CodeRabbit already discovers
+    # (AGENTS.md and CLAUDE.md are built-in defaults).
+    filePatterns:
+      - SCOPE.md

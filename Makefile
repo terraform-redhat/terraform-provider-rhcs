@@ -40,7 +40,7 @@ RUN_CHECKS_SCRIPT := ./hack/run-checks.sh
 
 GCI_VERSION ?= v0.14.0
 GOLANGCI_LINT_VERSION ?= v2.15.0
-VALE_VERSION ?= v3.28.1
+VALE_VERSION ?= v3.30.0
 ADDLICENSE_VERSION ?= v1.2.0
 # v1.1.4 bundles golang.org/x/tools v0.29.0, whose SSA builder panics during
 # the source scan on the Go 1.27.4 builder ("unexpected expr: *ast.KeyValueExpr"

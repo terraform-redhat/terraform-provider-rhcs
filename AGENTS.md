@@ -4,12 +4,25 @@ This repository contains the Terraform provider for Red Hat Cloud Services (RHCS
 
 This guide defines how coding agents should make decisions, implement changes, and decide when to escalate to a human reviewer.
 
+## Preflight: check scope first
+
+**Before planning or implementing any change, read [`SCOPE.md`](SCOPE.md) and apply it to the requested work.** It defines what this provider is for, the AWS and live-cluster boundaries, and what belongs in the ROSA CLI, the composable ROSA modules, or the AWS provider instead.
+
+- If the fit is unclear, ask in an issue before writing code.
+- Do not implement a capability outside the documented scope unless the provider maintainers have explicitly approved it in that issue. Record that approval in the issue; an accompanying edit to `SCOPE.md` is not approval on its own.
+- Routine fixes, tests, documentation updates, dependency updates, and refactors that preserve supported capabilities do not need separate scope approval.
+
+These three points restate the "How scope changes" section of [`SCOPE.md`](SCOPE.md); keep them aligned. `SCOPE.md` holds the full policy.
+
+Only after the change is in scope, continue with the guidance below.
+
 ## Where rules live (avoid drift)
 
 Do **not** duplicate checklists or command lists here. Use one source per concern:
 
 | Topic | When to read | Doc |
 |-------|--------------|-----|
+| Scope | Whether the work belongs in this provider at all — **read this first** | [`SCOPE.md`](SCOPE.md) |
 | Architecture | Any change; Classic versus HCP; ROSA/OCM boundaries | [`developer-docs/architecture.md`](developer-docs/architecture.md) |
 | Package layout | New package, file layout, Classic/HCP dirs | [`developer-docs/packages/package-layout.md`](developer-docs/packages/package-layout.md) |
 | Shared helpers | `provider/common` or feature `.../common` | [`developer-docs/packages/package-common.md`](developer-docs/packages/package-common.md) |
@@ -28,6 +41,7 @@ Do **not** duplicate checklists or command lists here. Use one source per concer
 
 | Source | Use it for |
 |--------|------------|
+| `SCOPE.md` | What this provider is for, its design principles, the in-scope and out-of-scope areas, the AWS and live-cluster boundaries, and how a scope change is proposed and approved — **scope authority**. |
 | `README.md` | Project overview, prerequisites, contributor setup summary, limitations, and links to deeper docs — **read this** for context before changing behavior or docs. |
 | `docs/` | Published provider documentation (often **generated** from `templates/` and schema); do not edit generated pages by hand when the workflow requires regeneration — follow `CONTRIBUTING.md`. |
 | `examples/` | Runnable Terraform under `examples/` (resources, data sources, guides paths); use for manual checks and as references for HCL style — align with provider schema and HashiCorp Terraform style. |
@@ -38,13 +52,13 @@ Do **not** duplicate checklists or command lists here. Use one source per concer
 
 Thin entrypoints `CLAUDE.md` and `GEMINI.md` should only point here to avoid drift.
 
-**Precedence:** If anything here conflicts with `CONTRIBUTING.md` or `.cursor/rules/`, follow `CONTRIBUTING.md` first, then `.cursor/rules/`.
+**Precedence:** `SCOPE.md` is authoritative on whether work belongs in this provider. For everything else, if anything here conflicts with `CONTRIBUTING.md` or `.cursor/rules/`, follow `CONTRIBUTING.md` first, then `.cursor/rules/`.
 
 **Before opening a PR:** Complete the checklist in `.github/pull_request_template.md`.
 
 ## Workflow
 
-1. Confirm ROSA/OCM support — [`developer-docs/architecture.md`](developer-docs/architecture.md). Before coding a change that existing configurations could notice (including a fix), complete the [compatibility check](developer-docs/breaking-changes.md#compatibility-check).
+1. Confirm the change is in scope — [`SCOPE.md`](SCOPE.md). Then confirm ROSA/OCM support — [`developer-docs/architecture.md`](developer-docs/architecture.md). Before coding a change that existing configurations could notice (including a fix), complete the [compatibility check](developer-docs/breaking-changes.md#compatibility-check).
 2. Resource? — [`developer-docs/resources/resource-overview.md`](developer-docs/resources/resource-overview.md). Data source? — [`developer-docs/datasources/datasource-overview.md`](developer-docs/datasources/datasource-overview.md). Follow an analogous package under `provider/`.
 3. Tests — [`developer-docs/testing.md`](developer-docs/testing.md); commands in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 4. Docs/examples — [`developer-docs/docs-and-examples.md`](developer-docs/docs-and-examples.md).
@@ -92,6 +106,7 @@ Recommended for this provider: `terraform-provider-development`, `terraform-test
 
 ## Product boundaries (ROSA + OCM)
 
+- [`SCOPE.md`](SCOPE.md) is the authoritative statement of what this provider is for, where the AWS and live-cluster boundaries sit, and how its scope changes. The points below summarize how to work inside it.
 - Do not implement provider support for capabilities that are not available in ROSA.
 - Validate feature availability against ROSA documentation and the official OCM API behavior before implementing resource or data source code.
 - When unsure whether support is ROSA HCP versus Classic (or both), stop and verify before implementation.

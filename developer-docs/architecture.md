@@ -2,6 +2,8 @@
 
 Router: [`AGENTS.md`](../AGENTS.md). Package paths: [`packages/package-layout.md`](packages/package-layout.md).
 
+Scope authority: [`SCOPE.md`](../SCOPE.md) states what this provider is for and how its scope changes. Read it first; this file holds the architecture rules that support it.
+
 ROSA/OCM product boundaries and Classic versus HCP. Shared by resources and data sources.
 
 WHEN your situation matches one of these, open **only** that section:

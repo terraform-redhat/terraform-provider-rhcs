@@ -47,12 +47,12 @@ Do **not** duplicate checklists or command lists here. Use one source per concer
 | `examples/` | Runnable Terraform under `examples/` (resources, data sources, guides paths); use for manual checks and as references for HCL style — align with provider schema and HashiCorp Terraform style. |
 | `CONTRIBUTING.md` | Commands, hooks, tests, formatting, release, and **Go version bump checklist** — **procedural authority**. |
 | `.github/pull_request_template.md` | What to complete on a PR and the **Developer Verification Checklist** — **submission checklist**. |
-| `.cursor/rules/` | Code style and Terraform Plugin Framework guardrails. |
+| [`developer-docs/`](developer-docs/) | Tool-agnostic guardrails: architecture, resources and data sources, naming and code style, testing, security, breaking changes, docs and examples — the **MUST/WHEN/DEFAULT** rules. |
 | **`AGENTS.md` (this file)** | ROSA/OCM boundaries, escalation triggers, and **high-level** implementation flow — not step-by-step commands. |
 
 Thin entrypoints `CLAUDE.md` and `GEMINI.md` should only point here to avoid drift.
 
-**Precedence:** `SCOPE.md` is authoritative on whether work belongs in this provider. For everything else, if anything here conflicts with `CONTRIBUTING.md` or `.cursor/rules/`, follow `CONTRIBUTING.md` first, then `.cursor/rules/`.
+**Precedence:** `SCOPE.md` is authoritative on whether work belongs in this provider. For everything else, if anything here conflicts with `CONTRIBUTING.md` or [`developer-docs/`](developer-docs/), follow `CONTRIBUTING.md` first, then `developer-docs/`.
 
 **Before opening a PR:** Complete the checklist in `.github/pull_request_template.md`.
 
@@ -102,7 +102,7 @@ See [CI container images and Go version bumps](CONTRIBUTING.md#ci-container-imag
 
 Upstream skills: https://github.com/hashicorp/agent-skills/tree/main/terraform
 
-Recommended for this provider: `terraform-provider-development`, `terraform-test`, `terraform-style-guide` (open each skill’s `SKILL.md`). Treat `CONTRIBUTING.md` and `.cursor/rules/` as overriding generic skill text when they disagree.
+Recommended for this provider: `terraform-provider-development`, `terraform-test`, `terraform-style-guide` (open each skill’s `SKILL.md`). Treat `CONTRIBUTING.md` and [`developer-docs/`](developer-docs/) as overriding generic skill text when they disagree.
 
 ## Product boundaries (ROSA + OCM)
 
@@ -237,7 +237,7 @@ guarantee enforcement.
 
 ## Trivy (IaC misconfiguration)
 
-Repo config: root **`trivy.yaml`** (severity, scanners, skips; Terraform under **`examples/`**, **`tests/`**, **`generate_example_usages/`**, and root **`Dockerfile`**). CodeRabbit may run Trivy when enabled in **`.coderabbit.yaml`**. References: [Trivy config file](https://trivy.dev/latest/docs/references/configuration/config-file/), [filtering / ignores](https://trivy.dev/latest/docs/configuration/filtering/).
+Repo config: root **`trivy.yaml`** is the source of truth for severity, scanners, skips, and the paths that are scanned — read it rather than relying on a list here. CodeRabbit may run Trivy when enabled in **`.coderabbit.yaml`**. References: [Trivy config file](https://trivy.dev/latest/docs/references/configuration/config-file/), [filtering / ignores](https://trivy.dev/latest/docs/configuration/filtering/).
 
 When **`trivy config`** reports a **misconfiguration** (check IDs like **`AWS-0104`**, **`DS-0002`** — not CVE vulnerability rows from **`trivy fs`** vuln scans):
 

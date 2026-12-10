@@ -20,6 +20,11 @@ type ClusterAutoscalerArgs struct {
 	BalancingIgnoredLabels      *[]string       `hcl:"balancing_ignored_labels"`
 	ResourceLimits              *ResourceLimits `hcl:"resource_limits"`
 	ScaleDown                   *ScaleDown      `hcl:"scale_down"`
+	Expanders                   *[]string       `hcl:"expanders"`
+	MaxFreeDifferenceRatio      *string         `hcl:"max_free_difference_ratio"`
+	KubeClientQPS               *int            `hcl:"kube_client_qps"`
+	KubeClientBurst             *int            `hcl:"kube_client_burst"`
+	ResetOnDestroy              *bool           `hcl:"reset_on_destroy"`
 }
 
 type ResourceLimits struct {
@@ -71,6 +76,7 @@ type ClusterAutoscalerService interface {
 	Apply(args *ClusterAutoscalerArgs) (string, error)
 	Output() (*ClusterAutoscalerOutput, error)
 	Destroy() (string, error)
+	Import(resourceType, clusterID string) (string, error)
 
 	ReadTFVars() (*ClusterAutoscalerArgs, error)
 	DeleteTFVars() error
@@ -112,6 +118,11 @@ func (svc *clusterAutoscalerService) Output() (*ClusterAutoscalerOutput, error) 
 
 func (svc *clusterAutoscalerService) Destroy() (string, error) {
 	return svc.tfExecutor.RunTerraformDestroy()
+}
+
+// Import imports the autoscaler singleton for a cluster, addressed as <resourceType>.cluster_autoscaler.
+func (svc *clusterAutoscalerService) Import(resourceType, clusterID string) (string, error) {
+	return svc.tfExecutor.RunTerraformImport(resourceType+".cluster_autoscaler", clusterID)
 }
 
 func (svc *clusterAutoscalerService) ReadTFVars() (*ClusterAutoscalerArgs, error) {

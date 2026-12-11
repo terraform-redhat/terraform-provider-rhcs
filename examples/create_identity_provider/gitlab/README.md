@@ -2,7 +2,7 @@
 
 Configuring GitLab authentication allows users to log in to OpenShift Container Platform with their GitLab credentials.
 
-If you use GitLab version 7.7.0 to 11.0, you can connect using the [OAuth integration](http://doc.gitlab.com/ce/integration/oauth_provider.html). If you use GitLab version 11.1 or later, you can use [OpenID Connect](https://docs.gitlab.com/ce/integration/openid_connect_provider.html) (OIDC) to connect instead of OAuth.
+If you use GitLab version 7.7.0 to 11.0, you can connect using the [OAuth integration](http://doc.gitlab.com/ce/integration/oauth_provider.html). If you use GitLab version 11.1 or later, you can use [OpenID Connect](https://docs.gitlab.com/integration/openid_connect_provider/) (OIDC) to connect instead of OAuth.
 
 ## Prerequisites
 
@@ -12,7 +12,7 @@ If you use GitLab version 7.7.0 to 11.0, you can connect using the [OAuth integr
 
 ## Setting up your application in GitLab
 
-You will need a client ID/secret of a [registered GitLab OAuth application](https://docs.gitlab.com/ce/api/oauth2.html).
+You will need a client ID/secret of a [registered GitLab OAuth application](https://docs.gitlab.com/api/oauth2/).
 The application must be configured with a callback URL of `https://oauth-openshift.apps.<cluster-name>.<cluster-domain>/oauth2callback/<idp-provider-name>`
 For example:
 `https://oauth-openshift.apps.openshift-cluster.example.com/oauth2callback/Gitlab`.

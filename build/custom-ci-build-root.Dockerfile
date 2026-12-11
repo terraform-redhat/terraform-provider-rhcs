@@ -25,7 +25,7 @@
 # `security` test runs through the openshift-ci-security workflow rather than a
 # container.from: image; its pre-execution hook exports its own GOTOOLCHAIN,
 # overriding the ENV below, before it runs go mod tidy/vendor.
-FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832
+FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796900342
 ENV GOTOOLCHAIN=local
 
 USER root

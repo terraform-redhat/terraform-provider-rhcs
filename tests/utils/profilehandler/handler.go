@@ -118,6 +118,7 @@ type ProfileSpec interface {
 	IsDifferentEncryptionKeys() bool
 	IsAutoscaling() bool
 	IsAdminEnabled() bool
+	IsZeroEgress() bool
 	IsFIPS() bool
 	IsLabeling() bool
 	IsTagging() bool
@@ -253,6 +254,10 @@ func (ctx *profileContext) GetAutoscalerPodPriorityThreshold() int64 {
 	return ctx.profile.AutoscalerPodPriorityThreshold
 }
 func (ctx *profileContext) GetComponentRoutes() string { return ctx.profile.ComponentRoutes }
+
+func (ctx *profileContext) IsZeroEgress() bool {
+	return ctx.profile.ZeroEgress
+}
 
 func (ctx *profileContext) GetDisableClusterCapabilities() []string {
 	return ctx.profile.DisableClusterCapabilities

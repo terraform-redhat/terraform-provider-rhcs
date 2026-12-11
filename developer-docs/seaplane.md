@@ -181,6 +181,9 @@ immutability and additional-principal list behavior.
 
 R=Required, O=Optional, C=Computed.
 
+### Zero-egress property
+`rhcs_cluster_seaplane` accepts the v1-parity `zero_egress` property in `properties` (`rosa create cluster --properties zero_egress:true`). The value must be the canonical string `true` or `false`; other spellings fail plan-time validation (the Platform API rejects non-boolean values and canonicalizes boolean values to `true`/`false` on write). Creating a `zero_egress = "true"` cluster requires platform-configured image mirrors in the region (`ECR_MIRROR_*` or `SERVICE_IMAGE_CONTENT_SOURCES`), enforced by the Platform API — regions without them reject creation with 422. The effective value is immutable after creation: adding, removing, or flipping `zero_egress` is rejected at plan time with an `Attribute value cannot be changed` diagnostic. Platform image content sources themselves are service-owned and are never stored in the cluster spec. The `provision_shard_id` key used in the v1 runbook is accepted by the API as inert metadata; HyperFleet V2 routes placement through the placement controller instead.
+
 ### `rhcs_dns_domain_seaplane`
 
 | Attribute | Type | R/O/C | Immutable | Notes |
@@ -244,7 +247,7 @@ Import format: `<cluster_uuid>/<nodepool_name>`
 | HCP attribute | Passthrough location | Notes |
 |---|---|---|
 | `tags` | `ClusterSpec.Tags` | Immutable after creation; maximum 23 customer tags |
-| `properties` | `ClusterSpec.Properties` | Arbitrary customer metadata; max 100 entries |
+| `properties` | `ClusterSpec.Properties` | Arbitrary customer metadata; max 100 entries; `zero_egress` is create-only (see [Zero-egress property](#zero-egress-property)) |
 | `delete_protection` | `ClusterSpec.DeleteProtection` | |
 | `pod_cidr` | `HostedCluster.Networking.PodCIDR` | Immutable after creation |
 | `service_cidr` | `HostedCluster.Networking.ServiceCIDR` | Immutable after creation |
@@ -362,6 +365,8 @@ This decision is part of the feature's E2E coverage requirement: a matching HCP 
 | Unit (image mirrors) | `provider/seaplane/image_mirror_client_test.go` | Request shape, 404 handling, update payload, and API error surfacing for the bespoke image_mirrors client |
 | Subsystem (image mirrors) | `subsystem/seaplane/image_mirror_resource_test.go` | Image-mirror create/update/refresh/delete, import, and the list data source through the local Platform API stub |
 | E2E (image mirrors) | `tests/e2e/seaplane/image_mirror_test.go` | Day 2 create, update, refresh, and delete on a Ready Seaplane cluster (`ci.FeatureImageMirror`) |
+| Subsystem (zero-egress) | `subsystem/seaplane/cluster_resource_test.go` | Create pass-through of `properties.zero_egress`, canonical-boolean rejection at plan time, and plan-time rejection of flipping the property through the local Platform API stub |
+| E2E (zero-egress) | `tests/e2e/seaplane/zero_egress_test.go` | Day 1 create with `properties.zero_egress = "true"`, state round-trip, and plan-time rejection of flipping the property (profile `sp-zero-egress`; skips when the region has no platform image mirrors) |
 
 Run the E2E suite:
 ```

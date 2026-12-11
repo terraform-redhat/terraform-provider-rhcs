@@ -136,7 +136,7 @@ attributes for these settings. Classic and OCM HCP resources are unaffected.
 - `platform_type` (String) PlatformType.
 - `pod_cidr` (String) IP address pool for pods (e.g. 10.128.0.0/14). Only one entry is supported. Immutable after creation; changing it replaces the cluster. Mutually exclusive with network.pod_cidr.
 - `port` (Number) Port.
-- `properties` (Map of String) Properties.
+- `properties` (Map of String) Arbitrary customer metadata passed to the Platform API. The well-known `zero_egress = "true"` property opts the cluster into a zero-egress VPC (v1 parity with `--properties zero_egress:true`): it must be the canonical boolean string `true` or `false`, creating a zero-egress cluster requires platform-configured image mirrors in the region, and the value cannot be changed after creation.
 - `provisioner_config_name` (String) ProvisionerConfigName.
 - `registry_additional_trusted_ca` (Map of String) Map of registry hostname (with optional port) to PEM-encoded CA certificates trusted for image pulls. Use host:port keys directly; the operator creates and references the registry CA ConfigMap.
 - `role_arn` (String) RoleARN.

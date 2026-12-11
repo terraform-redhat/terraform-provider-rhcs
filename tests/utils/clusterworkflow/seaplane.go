@@ -706,6 +706,10 @@ func newSeaplaneBackendWithOptions(
 		clusterArgs.HTTPSProxy = &proxyOutput.HttpsProxy
 		clusterArgs.NoProxy = &proxyOutput.NoProxy
 	}
+	if profile.Profile().IsZeroEgress() {
+		properties := map[string]string{"zero_egress": "true"}
+		clusterArgs.Properties = &properties
+	}
 	backend := &seaplaneBackend{
 		service:  service,
 		proxy:    proxyService,

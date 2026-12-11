@@ -79,4 +79,5 @@ type Profile struct {
 	BlockedRegistries          []string `ini:"blocked_registries,omitempty" json:"blocked_registries,omitempty"`
 	ExternalAuthEnabled        bool     `ini:"external_auth_enabled,omitempty" json:"external_auth_enabled,omitempty"`
 	Windows                    bool     `ini:"windows,omitempty" json:"windows,omitempty"`
+	ZeroEgress                 bool     `ini:"zero_egress,omitempty" json:"zero_egress,omitempty"`
 }

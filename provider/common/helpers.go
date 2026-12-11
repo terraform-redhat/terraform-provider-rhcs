@@ -32,7 +32,11 @@ import (
 )
 
 const (
-	versionPrefix                         = "openshift-v"
+	versionPrefix = "openshift-v"
+	// ZeroEgressPropertyKey is the well-known key in the cluster `properties`
+	// map that marks a cluster as running in a zero-egress VPC. It mirrors
+	// v1's `rosa create cluster --properties zero_egress:true`.
+	ZeroEgressPropertyKey                 = "zero_egress"
 	AssertionErrorSummaryMessage          = "Attribute value cannot be changed"
 	AssertionErrorDetailsMessage          = "Attribute %s, cannot be changed from %v to %v"
 	AssertionErrorSensitiveDetailsMessage = "Attribute %s, cannot be changed"

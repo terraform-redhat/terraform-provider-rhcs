@@ -44,6 +44,7 @@ resource "rhcs_cluster_seaplane" "cluster" {
   tags                  = var.tags
   enabled_capabilities  = var.enabled_capabilities
   disabled_capabilities = var.disabled_capabilities
+  properties            = var.properties
   machine_cidr          = var.machine_cidr
   pod_cidr              = var.pod_cidr
   service_cidr          = var.service_cidr

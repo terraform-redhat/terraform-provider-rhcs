@@ -167,3 +167,9 @@ variable "additional_allowed_principals" {
   description = "Optional principal ARNs allowed to connect to the hosted control plane VPC Endpoint Service"
   default     = null
 }
+
+variable "properties" {
+  type        = map(string)
+  description = "Optional customer metadata passed to the Platform API as spec.properties. The well-known zero_egress = \"true\" entry opts the cluster into a zero-egress VPC (requires platform-configured image mirrors in the region) and is immutable after creation"
+  default     = null
+}

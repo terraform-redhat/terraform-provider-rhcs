@@ -49,27 +49,32 @@ type SeaplaneClusterArgs struct {
 	HTTPSProxy                  *string            `hcl:"https_proxy"`
 	NoProxy                     *string            `hcl:"no_proxy"`
 	AdditionalAllowedPrincipals *[]string          `hcl:"additional_allowed_principals"`
+	// Properties are arbitrary customer metadata sent as spec.properties.
+	// The well-known zero_egress property requires platform-configured
+	// image mirrors in the region and is immutable after creation.
+	Properties *map[string]string `hcl:"properties"`
 }
 
 // SeaplaneClusterOutput holds the Terraform output values from the Seaplane
 // cluster manifest.
 type SeaplaneClusterOutput struct {
-	ClusterID                      string `json:"cluster_id,omitempty"`
-	ClusterName                    string `json:"cluster_name,omitempty"`
-	Phase                          string `json:"cluster_phase,omitempty"`
-	APIURL                         string `json:"cluster_api_url,omitempty"`
-	SchedulerProfile               string `json:"scheduler_profile,omitempty"`
-	AutoscalerMaxNodeProvisionTime string `json:"autoscaler_max_node_provision_time,omitempty"`
-	AutoscalerMaxNodesTotal        int64  `json:"autoscaler_max_nodes_total,omitempty"`
-	AutoscalerMaxPodGracePeriod    int64  `json:"autoscaler_max_pod_grace_period,omitempty"`
-	AutoscalerPodPriorityThreshold int64  `json:"autoscaler_pod_priority_threshold,omitempty"`
-	ComponentRoutes                string `json:"component_routes,omitempty"`
-	EnabledCapabilities            string `json:"cluster_enabled_capabilities,omitempty"`
-	DisabledCapabilities           string `json:"cluster_disabled_capabilities,omitempty"`
-	MachineCIDR                    string `json:"cluster_machine_cidr,omitempty"`
-	PodCIDR                        string `json:"cluster_pod_cidr,omitempty"`
-	ServiceCIDR                    string `json:"cluster_service_cidr,omitempty"`
-	HostPrefix                     *int64 `json:"cluster_host_prefix,omitempty"`
+	ClusterID                      string            `json:"cluster_id,omitempty"`
+	ClusterName                    string            `json:"cluster_name,omitempty"`
+	Phase                          string            `json:"cluster_phase,omitempty"`
+	APIURL                         string            `json:"cluster_api_url,omitempty"`
+	SchedulerProfile               string            `json:"scheduler_profile,omitempty"`
+	AutoscalerMaxNodeProvisionTime string            `json:"autoscaler_max_node_provision_time,omitempty"`
+	AutoscalerMaxNodesTotal        int64             `json:"autoscaler_max_nodes_total,omitempty"`
+	AutoscalerMaxPodGracePeriod    int64             `json:"autoscaler_max_pod_grace_period,omitempty"`
+	AutoscalerPodPriorityThreshold int64             `json:"autoscaler_pod_priority_threshold,omitempty"`
+	ComponentRoutes                string            `json:"component_routes,omitempty"`
+	EnabledCapabilities            string            `json:"cluster_enabled_capabilities,omitempty"`
+	DisabledCapabilities           string            `json:"cluster_disabled_capabilities,omitempty"`
+	MachineCIDR                    string            `json:"cluster_machine_cidr,omitempty"`
+	PodCIDR                        string            `json:"cluster_pod_cidr,omitempty"`
+	ServiceCIDR                    string            `json:"cluster_service_cidr,omitempty"`
+	HostPrefix                     *int64            `json:"cluster_host_prefix,omitempty"`
+	Properties                     map[string]string `json:"cluster_properties,omitempty"`
 }
 
 // SeaplaneClusterService manages the lifecycle of an rhcs_cluster_seaplane

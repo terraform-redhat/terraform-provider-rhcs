@@ -150,6 +150,9 @@ The `manifests.GetSeaplane*ManifestsDir()` helpers in `tests/utils/exec/manifest
 
 R=Required, O=Optional, C=Computed.
 
+### Zero-egress property
+`rhcs_cluster_seaplane` accepts the v1-parity `zero_egress` property in `properties` (`rosa create cluster --properties zero_egress:true`). The value must be the canonical string `true` or `false`; other spellings fail plan-time validation (the Platform API rejects non-boolean values and canonicalizes boolean values to `true`/`false` on write). Creating a `zero_egress = "true"` cluster requires platform-configured image mirrors in the region (`ECR_MIRROR_*` or `SERVICE_IMAGE_CONTENT_SOURCES`), enforced by the Platform API — regions without them reject creation with 422. The effective value is immutable after creation: adding, removing, or flipping `zero_egress` is rejected at plan time with an `Attribute value cannot be changed` diagnostic. Platform image content sources themselves are service-owned and are never stored in the cluster spec. The `provision_shard_id` key used in the v1 runbook is accepted by the API as inert metadata; HyperFleet V2 routes placement through the placement controller instead.
+
 ### `rhcs_dns_domain_seaplane`
 
 | Attribute | Type | R/O/C | Immutable | Notes |
@@ -189,7 +192,7 @@ Import format: `<cluster_uuid>/<nodepool_name>`
 | HCP attribute | Passthrough location | Notes |
 |---|---|---|
 | `tags` | `ClusterSpec.Tags` | Immutable after creation; maximum 23 customer tags |
-| `properties` | `ClusterSpec.Properties` | Arbitrary customer metadata; max 100 entries |
+| `properties` | `ClusterSpec.Properties` | Arbitrary customer metadata; max 100 entries; `zero_egress` is create-only (see [Zero-egress property](#zero-egress-property)) |
 | `delete_protection` | `ClusterSpec.DeleteProtection` | |
 | `pod_cidr` | `HostedCluster.Networking.PodCIDR` | Immutable after creation |
 | `service_cidr` | `HostedCluster.Networking.ServiceCIDR` | Immutable after creation |
@@ -304,6 +307,8 @@ This decision is part of the feature's E2E coverage requirement: a matching HCP 
 | E2E Seaplane-specific | `tests/e2e/seaplane/` | Full Seaplane cluster create/read/destroy cycle with VPC, IAM, and nodepools; proxy behavior and scheduler-profile configuration |
 | Subsystem (DNS domain) | `subsystem/seaplane/dnsdomain_resource_test.go` | DNS-domain CRUD and import through the local Platform API stub |
 | E2E (DNS domain) | `tests/e2e/dns_test.go` | Create and destroy through the generic Classic/HCP/Seaplane DNS manifest |
+| Subsystem (zero-egress) | `subsystem/seaplane/cluster_resource_test.go` | Create pass-through of `properties.zero_egress`, canonical-boolean rejection at plan time, and plan-time rejection of flipping the property through the local Platform API stub |
+| E2E (zero-egress) | `tests/e2e/seaplane/zero_egress_test.go` | Day 1 create with `properties.zero_egress = "true"`, state round-trip, and plan-time rejection of flipping the property (profile `sp-zero-egress`; skips when the region has no platform image mirrors) |
 
 Run the E2E suite:
 ```

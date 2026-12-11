@@ -13,7 +13,10 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
+	"github.com/terraform-redhat/terraform-provider-rhcs/provider/common/attrvalidators"
+	"github.com/terraform-redhat/terraform-provider-rhcs/provider/common/planmodifiers"
 	generated "github.com/terraform-redhat/terraform-provider-rhcs/provider/seaplane/generated"
 )
 
@@ -97,6 +100,23 @@ func fixClusterResourceSchema(s *schema.Schema) error {
 		boolplanmodifier.RequiresReplace(),
 	}
 	s.Attributes["no_cni"] = noCNI
+
+	properties, ok := s.Attributes["properties"].(schema.MapAttribute)
+	if !ok {
+		return fmt.Errorf("properties is not a map attribute")
+	}
+	properties.MarkdownDescription = "Arbitrary customer metadata passed to the Platform API. " +
+		"The well-known `zero_egress = \"true\"` property opts the cluster into a zero-egress VPC " +
+		"(v1 parity with `--properties zero_egress:true`): it must be the canonical boolean string " +
+		"`true` or `false`, creating a zero-egress cluster requires platform-configured image mirrors " +
+		"in the region, and the value cannot be changed after creation."
+	properties.Validators = []validator.Map{
+		attrvalidators.ZeroEgressMapValidator(),
+	}
+	properties.PlanModifiers = []planmodifier.Map{
+		planmodifiers.ZeroEgress(),
+	}
+	s.Attributes["properties"] = properties
 
 	aws, ok := s.Attributes["aws"].(schema.SingleNestedAttribute)
 	if !ok {

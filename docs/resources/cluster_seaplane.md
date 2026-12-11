@@ -77,7 +77,7 @@ Manages Cluster resources.
 - `pod_cidr` (String) IP address pool for pods (e.g. 10.128.0.0/14). Only one entry is supported. Immutable after creation; changing it replaces the cluster. Mutually exclusive with network.pod_cidr.
 - `pod_pids_limit` (Number) PodPidsLimit.
 - `port` (Number) Port.
-- `properties` (Map of String) Properties.
+- `properties` (Map of String) Arbitrary customer metadata passed to the Platform API. The well-known `zero_egress = "true"` property opts the cluster into a zero-egress VPC (v1 parity with `--properties zero_egress:true`): it must be the canonical boolean string `true` or `false`, creating a zero-egress cluster requires platform-configured image mirrors in the region, and the value cannot be changed after creation.
 - `provisioner_config_name` (String) ProvisionerConfigName.
 - `registry_burst` (Number) RegistryBurst.
 - `registry_pull_qps` (Number) RegistryPullQPS.

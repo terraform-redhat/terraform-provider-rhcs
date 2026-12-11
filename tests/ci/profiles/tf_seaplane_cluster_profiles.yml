@@ -133,3 +133,21 @@ profiles:
     disable_cluster_capabilities: # ROSAENG-65243 Image Registry Enable/Disable
       - "ImageRegistry"
     version: latest
+
+- as: sp-zero-egress
+  cluster:
+    cluster_type: seaplane
+    product_id: rosa
+    cloud_provider: aws
+    region: us-east-1
+    multi_az: false
+    byovpc: true
+    private: false
+    oidc_config: managed
+    tagging: true
+    # ROSAENG-65148 zero-egress cluster. Creating it requires
+    # platform-configured image mirrors (ECR_MIRROR_* /
+    # SERVICE_IMAGE_CONTENT_SOURCES) in this region; otherwise the Platform
+    # API rejects creation and the e2e spec skips.
+    zero_egress: true
+    version: latest

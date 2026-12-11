@@ -59,3 +59,7 @@ output "cluster_service_cidr" {
 output "cluster_host_prefix" {
   value = rhcs_cluster_seaplane.cluster.host_prefix
 }
+
+output "cluster_properties" {
+  value = rhcs_cluster_seaplane.cluster.properties
+}

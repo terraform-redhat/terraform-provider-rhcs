@@ -8,7 +8,7 @@
 # Naming matches a common OpenShift CI convention (Dockerfile.ci). Root
 # Dockerfile.clients is no longer built by any job; it is kept functionally in
 # sync (same base image, packages, TERRAFORM_VERSION) until it is deleted.
-FROM registry.access.redhat.com/ubi10/go-toolset:1.27.4-1796321832
+FROM registry.access.redhat.com/ubi10/go-toolset:10.3-1796900342
 ENV GOTOOLCHAIN=local
 USER root
 WORKDIR /opt/app-root/src

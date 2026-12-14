@@ -168,7 +168,8 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 
 		// The Phase-2 settings need Clusters Service support on OpenShift 4.20 or newer. They run
 		// unconditionally on those clusters: a backend that has not shipped the allowlist yet is
-		// expected to fail the case (ROSAENG-76355).
+		// expected to fail the case (ROSAENG-76355). Below 4.20 the Phase-2 blocks are skipped:
+		// the CI HCP profiles run 4.20 or newer, so pre-4.20 behavior is not exercised here.
 		supportsPhase2, err := cms.SupportsHCPAutoscalerSettings(cms.RHCSConnection, clusterID)
 		Expect(err).NotTo(HaveOccurred())
 
@@ -284,6 +285,30 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 			Expect(caBody.Expanders()).To(Equal(expanders))
 		}
 
+		if supportsPhase2 {
+			By("Apply the full expanders list with Random last")
+			expanders = []string{"Priority", "LeastWaste", "Random"}
+			clusterAutoscalerArgs.Expanders = &expanders
+			_, err = caService.Apply(clusterAutoscalerArgs)
+			Expect(err).ToNot(HaveOccurred())
+			noDrift(clusterAutoscalerArgs)
+			Expect(retrieveAutoscalerBody().Expanders()).To(Equal(expanders))
+
+			By("Round-trip the kube_client_qps disable value and a non-canonical ratio")
+			kubeClientQPS = -1
+			clusterAutoscalerArgs.KubeClientQPS = new(kubeClientQPS)
+			// "0.10" is in range and within the precision limit, so it must apply without drift:
+			// the plan compares the configured value against the one the API returns. A failure
+			// here means the API canonicalizes the ratio and users writing "0.10" would drift.
+			clusterAutoscalerArgs.MaxFreeDifferenceRatio = new("0.10")
+			_, err = caService.Apply(clusterAutoscalerArgs)
+			Expect(err).ToNot(HaveOccurred())
+			noDrift(clusterAutoscalerArgs)
+			caBody = retrieveAutoscalerBody()
+			Expect(caBody.KubeClientQPS()).To(Equal(kubeClientQPS))
+			Expect(caBody.MaxFreeDifferenceRatio()).To(Equal("0.10"))
+		}
+
 		By("Remove configured settings and keep the remote values")
 		removedMaxPodGracePeriod := retrieveAutoscalerBody().MaxPodGracePeriod()
 		clusterAutoscalerArgs.MaxPodGracePeriod = nil
@@ -358,6 +383,14 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 		caService, err = profileHandler.Services().GetClusterAutoscalerService()
 		Expect(err).NotTo(HaveOccurred())
 
+		// The reset call needs the Clusters Service autoscaler reset API, shipped with the
+		// Phase-2 settings on OpenShift 4.20 or newer.
+		supportsPhase2, err := cms.SupportsHCPAutoscalerSettings(cms.RHCSConnection, clusterID)
+		Expect(err).NotTo(HaveOccurred())
+		if !supportsPhase2 {
+			Skip("Resetting the HCP autoscaler to its defaults requires OpenShift 4.20 or newer")
+		}
+
 		retrieveAutoscalerBody := func() *cmsv1.ClusterAutoscaler {
 			caResponse, err := cms.RetrieveClusterAutoscaler(cms.RHCSConnection, clusterID)
 			Expect(err).NotTo(HaveOccurred())
@@ -365,11 +398,35 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 			return caResponse.Body()
 		}
 
+		// Reset once up front to capture the backend defaults, so the post-destroy state is
+		// compared against the real defaults instead of merely "something else than 749".
+		By("Capture the backend defaults with a first reset")
+		caDeleteBody, err := cms.DeleteClusterAutoscaler(cms.RHCSConnection, clusterID)
+		Expect(err).NotTo(HaveOccurred())
+		// Any 2xx counts: the reset endpoint's exact success status is not pinned by the API model.
+		Expect(caDeleteBody.Status()).To(BeNumerically("<", http.StatusBadRequest))
+		defaultBody := retrieveAutoscalerBody()
+		defaultMaxPodGracePeriod, defaultMaxPodGracePeriodSet := defaultBody.GetMaxPodGracePeriod()
+		var defaultMaxNodesTotal *int
+		if defaultBody.ResourceLimits() != nil {
+			if value, exists := defaultBody.ResourceLimits().GetMaxNodesTotal(); exists {
+				defaultMaxNodesTotal = &value
+			}
+		}
+
 		// Values that the defaults cannot plausibly already be, so a reset is distinguishable
 		// from a state-only destroy that leaves the remote values alone. Integers avoid the
 		// string canonicalization the one-setting case already covers.
 		maxPodGracePeriod := 749
 		maxNodesTotal := 3
+		// Guard the sentinels against colliding with a backend default, so the post-destroy
+		// comparison cannot pass vacuously through a state-only destroy.
+		if defaultMaxPodGracePeriodSet {
+			Expect(defaultMaxPodGracePeriod).ToNot(Equal(maxPodGracePeriod))
+		}
+		if defaultMaxNodesTotal != nil {
+			Expect(*defaultMaxNodesTotal).ToNot(Equal(maxNodesTotal))
+		}
 		clusterAutoscalerArgs := &exec.ClusterAutoscalerArgs{
 			Cluster:           new(clusterID),
 			MaxPodGracePeriod: new(maxPodGracePeriod),
@@ -384,6 +441,7 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 		By("Confirm the configured values before destroying")
 		caBody := retrieveAutoscalerBody()
 		Expect(caBody.MaxPodGracePeriod()).To(Equal(maxPodGracePeriod))
+		Expect(caBody.ResourceLimits().MaxNodesTotal()).To(Equal(maxNodesTotal))
 
 		By("Destroy the resource and reset the autoscaler")
 		destroyOutput, err := caService.Destroy()
@@ -392,9 +450,23 @@ var _ = Describe("Cluster Autoscaler", ci.Day2, ci.FeatureClusterAutoscaler, fun
 
 		By("Confirm the autoscaler still exists with its defaults restored")
 		caBody = retrieveAutoscalerBody()
-		Expect(caBody.MaxPodGracePeriod()).ToNot(Equal(maxPodGracePeriod))
-		if caBody.ResourceLimits() != nil {
-			Expect(caBody.ResourceLimits().MaxNodesTotal()).ToNot(Equal(maxNodesTotal))
+		if defaultMaxPodGracePeriodSet {
+			value, exists := caBody.GetMaxPodGracePeriod()
+			Expect(exists).To(BeTrue())
+			Expect(value).To(Equal(defaultMaxPodGracePeriod))
+		} else {
+			_, exists := caBody.GetMaxPodGracePeriod()
+			Expect(exists).To(BeFalse())
+		}
+		if defaultBody.ResourceLimits() != nil {
+			Expect(caBody.ResourceLimits()).NotTo(BeNil())
+		} else {
+			Expect(caBody.ResourceLimits()).To(BeNil())
+		}
+		if defaultMaxNodesTotal != nil {
+			value, exists := caBody.ResourceLimits().GetMaxNodesTotal()
+			Expect(exists).To(BeTrue())
+			Expect(value).To(Equal(*defaultMaxNodesTotal))
 		}
 	})
 

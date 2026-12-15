@@ -302,8 +302,16 @@ func (r *ClusterRosaClassicResource) Schema(ctx context.Context, req resource.Sc
 				Optional: true,
 			},
 			"fips": schema.BoolAttribute{
-				Description: "Create cluster that uses FIPS Validated / Modules in Process cryptographic libraries. " + common.ValueCannotBeChangedStringDescription,
-				Optional:    true,
+				Description: "When true, requests FIPS Validated / Modules in Process cryptographic libraries for the cluster. " +
+					"When omitted, Terraform records the FIPS mode reported by the API. " + common.ValueCannotBeChangedStringDescription,
+				Optional: true,
+				// Computed so the value reported by OCM can be stored when the
+				// configuration omits fips, since OCM may enable FIPS without it being
+				// requested.
+				Computed: true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"aws_private_link": schema.BoolAttribute{
 				Description: "Provides private connectivity from your cluster's VPC to Red Hat SRE, without exposing traffic to the public internet. " + common.ValueCannotBeChangedStringDescription,
@@ -1896,6 +1904,10 @@ func populateRosaClassicClusterState(ctx context.Context, object *cmv1.Cluster, 
 	isFips, ok := object.GetFIPS()
 	if ok && isFips {
 		state.FIPS = types.BoolValue(true)
+	} else if state.FIPS.IsUnknown() {
+		// fips is unknown only in a create plan that omits it. OCM doesn't report FIPS
+		// as enabled, so record false.
+		state.FIPS = types.BoolValue(false)
 	}
 
 	if azs, ok := object.Nodes().GetAvailabilityZones(); ok {

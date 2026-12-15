@@ -975,7 +975,15 @@ var _ = Describe("Identity Providers", ci.Day2, ci.FeatureIDP, func() {
 					MappingMethod("claim").
 					Build()
 
-				resp, err := cms.PatchIDP(cms.RHCSConnection, clusterID, idpOutput.ID, requestBody)
+				// On Classic the patch races the IDP update the preceding apply started,
+				// so it is retried while the cluster answers with the IDP lease
+				// CLUSTERS-MGMT-409.
+				var resp *cmsv1.IdentityProviderUpdateResponse
+				err = helper.RetryOnIDPConflictErr("cms.PatchIDP (gitlab idp)", func() error {
+					var patchErr error
+					resp, patchErr = cms.PatchIDP(cms.RHCSConnection, clusterID, idpOutput.ID, requestBody)
+					return patchErr
+				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(resp.Status()).To(Equal(http.StatusOK))
 

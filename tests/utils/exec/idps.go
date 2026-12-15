@@ -6,6 +6,7 @@ package exec
 import (
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/constants"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/exec/manifests"
+	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/helper"
 )
 
 type IDPArgs struct {
@@ -77,8 +78,15 @@ func (svc *idpService) Plan(args *IDPArgs) (string, error) {
 	return svc.tfExecutor.RunTerraformPlan(args)
 }
 
+// Apply creates or updates the IDP. Classic clusters reject an IDP mutation with a
+// CLUSTERS-MGMT-409 while a previous IDP update is still being applied, so the apply
+// is retried until that update has settled. Every other apply failure, including the
+// schema and validator diagnostics the negative cases assert on, is returned on the
+// first attempt.
 func (svc *idpService) Apply(args *IDPArgs) (string, error) {
-	return svc.tfExecutor.RunTerraformApply(args)
+	return helper.RetryOnIDPConflict("terraform apply (idp)", func() (string, error) {
+		return svc.tfExecutor.RunTerraformApply(args)
+	})
 }
 
 func (svc *idpService) Output() (*IDPOutput, error) {
@@ -90,8 +98,14 @@ func (svc *idpService) Output() (*IDPOutput, error) {
 	return &output, nil
 }
 
+// Destroy removes the IDP. It is retried on the same lease conflict as Apply because
+// the specs destroy right after their last apply, and a conflict here would leave the
+// IDP behind on the shared cluster. The specs reuse fixed IDP names, so a leaked IDP
+// turns into a permanent "already exists" conflict on the next run.
 func (svc *idpService) Destroy() (string, error) {
-	return svc.tfExecutor.RunTerraformDestroy()
+	return helper.RetryOnIDPConflict("terraform destroy (idp)", func() (string, error) {
+		return svc.tfExecutor.RunTerraformDestroy()
+	})
 }
 
 func (svc *idpService) GetStateResource(resourceType string, resoureName string) (any, error) {

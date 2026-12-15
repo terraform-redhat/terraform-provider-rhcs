@@ -39,26 +39,17 @@ type ClusterState struct {
 	Channel                        types.String `tfsdk:"channel"`
 	OidcProviders                  types.String `tfsdk:"oidc_providers"`
 	AuthenticationType             types.String `tfsdk:"authentication_type"`
+	AllowedRegistriesForImport     types.String `tfsdk:"allowed_registries_for_import"`
+	AllowedRegistries              types.List   `tfsdk:"allowed_registries"`
+	BlockedRegistries              types.List   `tfsdk:"blocked_registries"`
+	InsecureRegistries             types.List   `tfsdk:"insecure_registries"`
 	ComponentRoutes                types.String `tfsdk:"component_routes"`
-	ContainerLogMaxFiles           types.Int64  `tfsdk:"container_log_max_files"`
-	ContainerLogMaxSize            types.String `tfsdk:"container_log_max_size"`
-	ImageGCHighThresholdPercent    types.Int64  `tfsdk:"image_gc_high_threshold_percent"`
-	ImageGCLowThresholdPercent     types.Int64  `tfsdk:"image_gc_low_threshold_percent"`
-	ImageMinimumGCAge              types.String `tfsdk:"image_minimum_gc_age"`
-	KubeReserved                   types.Map    `tfsdk:"kube_reserved"`
-	MaxPods                        types.Int64  `tfsdk:"max_pods"`
-	PodPidsLimit                   types.Int64  `tfsdk:"pod_pids_limit"`
-	RegistryBurst                  types.Int64  `tfsdk:"registry_burst"`
-	RegistryPullQPS                types.Int64  `tfsdk:"registry_pull_qps"`
-	SerializeImagePulls            types.Bool   `tfsdk:"serialize_image_pulls"`
-	StreamingConnectionIdleTimeout types.String `tfsdk:"streaming_connection_idle_timeout"`
-	SystemReserved                 types.Map    `tfsdk:"system_reserved"`
 	AllowedKernelArguments         types.String `tfsdk:"allowed_kernel_arguments"`
 	HttpProxy                      types.String `tfsdk:"http_proxy"`
 	HttpsProxy                     types.String `tfsdk:"https_proxy"`
 	NoProxy                        types.String `tfsdk:"no_proxy"`
 	SchedulerProfile               types.String `tfsdk:"scheduler_profile"`
-	ImageContentSources            types.String `tfsdk:"image_content_sources"`
+	BaseDomainPrefix               types.String `tfsdk:"base_domain_prefix"`
 	AllocateNodeCIDRs              types.String `tfsdk:"allocate_node_cidrs"`
 	AdvertiseAddress               types.String `tfsdk:"advertise_address"`
 	Port                           types.Int64  `tfsdk:"port"`
@@ -80,8 +71,8 @@ type ClusterState struct {
 	Version                        types.String `tfsdk:"version"`
 	OidcConfigId                   types.String `tfsdk:"oidc_config_id"`
 	Properties                     types.Map    `tfsdk:"properties"`
+	RegistryAdditionalTrustedCA    types.Map    `tfsdk:"registry_additional_trusted_ca"`
 	Tags                           types.Map    `tfsdk:"tags"`
-	BaseDomainPrefix               types.String `tfsdk:"base_domain_prefix"`
 	Operator_roles_prefix          types.String `tfsdk:"operator_roles_prefix"`
 	Cloud_region                   types.String `tfsdk:"cloud_region"`
 	No_cni                         types.Bool   `tfsdk:"no_cni"`

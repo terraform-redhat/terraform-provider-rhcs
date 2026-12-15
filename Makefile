@@ -221,7 +221,7 @@ generate: $(MOCKGEN)
 
 .PHONY: generate-seaplane
 SEAPLANE_REPO ?= https://github.com/openshift-online/rosa-seaplane-api.git
-SEAPLANE_BRANCH ?= clientset/v0.1.23
+SEAPLANE_BRANCH ?= clientset/v0.1.28
 
 generate-seaplane:
 	@echo "Generating Terraform resource code from Seaplane pathbind configuration..."
@@ -233,8 +233,10 @@ generate-seaplane:
 	PATHBIND_GEN_BIN=$$(mktemp); \
 	OUTPUT_DIR=provider/seaplane/generated; \
 	trap 'rm -rf "$$SEAPLANE_TMPDIR" "$$PATHBIND_GEN_BIN"' EXIT; \
-	echo "Cloning $(SEAPLANE_REPO) ($(SEAPLANE_BRANCH) branch) to $$SEAPLANE_TMPDIR..."; \
-	git clone --depth=1 --branch "$(SEAPLANE_BRANCH)" "$(SEAPLANE_REPO)" "$$SEAPLANE_TMPDIR" || exit 1; \
+	echo "Fetching $(SEAPLANE_REPO) ($(SEAPLANE_BRANCH)) to $$SEAPLANE_TMPDIR..."; \
+	git -C "$$SEAPLANE_TMPDIR" init --quiet && \
+	git -C "$$SEAPLANE_TMPDIR" fetch --depth=1 "$(SEAPLANE_REPO)" "$(SEAPLANE_BRANCH)" && \
+	git -C "$$SEAPLANE_TMPDIR" checkout --quiet --detach FETCH_HEAD || exit 1; \
 	echo "Building pathbind-gen..."; \
 	cd "$$SEAPLANE_TMPDIR/clientset" && go build -o "$$PATHBIND_GEN_BIN" ./cmd/pathbind-gen || exit 1; \
 	cd - > /dev/null; \

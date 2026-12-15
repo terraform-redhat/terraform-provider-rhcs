@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	seaplane "github.com/openshift-online/rosa-seaplane-api/clientset"
+
 	"github.com/terraform-redhat/terraform-provider-rhcs/provider/providerdata"
 )
 
@@ -24,11 +25,15 @@ var _ datasource.DataSourceWithConfigure = &SeaplaneOperatorRolesDataSource{}
 
 func NewDataSource() datasource.DataSource { return &SeaplaneOperatorRolesDataSource{} }
 
-func (s *SeaplaneOperatorRolesDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+func (s *SeaplaneOperatorRolesDataSource) Metadata(
+	ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse,
+) {
 	resp.TypeName = req.ProviderTypeName + "_seaplane_operator_roles"
 }
 
-func (s *SeaplaneOperatorRolesDataSource) Schema(ctx context.Context, req datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+func (s *SeaplaneOperatorRolesDataSource) Schema(
+	ctx context.Context, req datasource.SchemaRequest, resp *datasource.SchemaResponse,
+) {
 	resp.Schema = schema.Schema{
 		Description: "Discovers the IAM operator roles that exist in the AWS account for a " +
 			"ROSA Seaplane V2 (HCP) operator-roles prefix, with their ARNs, attached " +
@@ -41,22 +46,59 @@ func (s *SeaplaneOperatorRolesDataSource) Schema(ctx context.Context, req dataso
 				Description: "Prefix used to discover the operator roles (roles are named `<prefix>-<suffix>`).",
 				Required:    true,
 			},
-			"account_id":            schema.StringAttribute{Description: "AWS account ID hosting the operator roles.", Computed: true},
-			"partition":             schema.StringAttribute{Description: "AWS partition the roles live in (`aws`, `aws-cn`, or `aws-us-gov`).", Computed: true},
-			"definition_version":    schema.StringAttribute{Description: "Definition-version tag found on the discovered roles (empty when the roles predate version tagging).", Computed: true},
-			"instance_profile_name": schema.StringAttribute{Description: "Name of the worker node EC2 instance profile (empty when no worker role is found).", Computed: true},
+			"account_id": schema.StringAttribute{
+				Description: "AWS account ID hosting the operator roles.",
+				Computed:    true,
+			},
+			"partition": schema.StringAttribute{
+				Description: "AWS partition the roles live in (`aws`, `aws-cn`, or `aws-us-gov`).",
+				Computed:    true,
+			},
+			"definition_version": schema.StringAttribute{
+				Description: "Definition-version tag found on the discovered roles " +
+					"(empty when the roles predate version tagging).",
+				Computed: true,
+			},
+			"instance_profile_name": schema.StringAttribute{
+				Description: "Name of the worker node EC2 instance profile " +
+					"(empty when no worker role is found).",
+				Computed: true,
+			},
 			"roles": schema.ListNestedAttribute{
 				Description: "The discovered operator roles.",
 				Computed:    true,
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
-						"name":                schema.StringAttribute{Description: "Full IAM role name (`<prefix>-<suffix>`).", Computed: true},
-						"suffix":              schema.StringAttribute{Description: "Role name suffix (the part after the prefix).", Computed: true},
-						"arn":                 schema.StringAttribute{Description: "IAM role ARN.", Computed: true},
-						"is_worker_role":      schema.BoolAttribute{Description: "True for the worker node instance role (EC2 trust).", Computed: true},
-						"service_accounts":    schema.ListAttribute{Description: "OIDC trust subjects declared by the definition set for this role.", ElementType: types.StringType, Computed: true},
-						"managed_policy_arns": schema.ListAttribute{Description: "AWS-managed policy ARNs attached to the role.", ElementType: types.StringType, Computed: true},
-						"trust_policy":        schema.StringAttribute{Description: "The role's assume-role (trust) policy document.", Computed: true},
+						attrName: schema.StringAttribute{
+							Description: "Full IAM role name (`<prefix>-<suffix>`).",
+							Computed:    true,
+						},
+						attrSuffix: schema.StringAttribute{
+							Description: "Role name suffix (the part after the prefix).",
+							Computed:    true,
+						},
+						attrARN: schema.StringAttribute{
+							Description: "IAM role ARN.",
+							Computed:    true,
+						},
+						attrIsWorkerRole: schema.BoolAttribute{
+							Description: "True for the worker node instance role (EC2 trust).",
+							Computed:    true,
+						},
+						attrServiceAccounts: schema.ListAttribute{
+							Description: "OIDC trust subjects declared by the definition set for this role.",
+							ElementType: types.StringType,
+							Computed:    true,
+						},
+						attrManagedPolicyARNs: schema.ListAttribute{
+							Description: "AWS-managed policy ARNs attached to the role.",
+							ElementType: types.StringType,
+							Computed:    true,
+						},
+						attrTrustPolicy: schema.StringAttribute{
+							Description: "The role's assume-role (trust) policy document.",
+							Computed:    true,
+						},
 					},
 				},
 			},
@@ -64,19 +106,24 @@ func (s *SeaplaneOperatorRolesDataSource) Schema(ctx context.Context, req dataso
 	}
 }
 
-func (s *SeaplaneOperatorRolesDataSource) Configure(ctx context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+func (s *SeaplaneOperatorRolesDataSource) Configure(
+	ctx context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse,
+) {
 	if req.ProviderData == nil {
 		return
 	}
 	shared, ok := req.ProviderData.(*providerdata.ProviderSharedData)
 	if !ok {
-		resp.Diagnostics.AddError("Unexpected provider data", fmt.Sprintf("expected *providerdata.ProviderSharedData, got %T", req.ProviderData))
+		resp.Diagnostics.AddError("Unexpected provider data",
+			fmt.Sprintf("expected *providerdata.ProviderSharedData, got %T", req.ProviderData))
 		return
 	}
 	s.seaplaneClient = shared.SeaplaneClient
 }
 
-func (s *SeaplaneOperatorRolesDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
+func (s *SeaplaneOperatorRolesDataSource) Read(
+	ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse,
+) {
 	state := &DataSourceModel{}
 	resp.Diagnostics.Append(req.Config.Get(ctx, state)...)
 	if resp.Diagnostics.HasError() {
@@ -99,7 +146,8 @@ func (s *SeaplaneOperatorRolesDataSource) Read(ctx context.Context, req datasour
 		resp.Diagnostics.AddError("Failed to fetch operator role discovery", err.Error())
 		return
 	}
-	tflog.Info(ctx, fmt.Sprintf("discovered operator role definitions version %s from Platform API", discovery.Spec.Version))
+	tflog.Info(ctx, fmt.Sprintf("discovered operator role definitions version %s from Platform API",
+		discovery.Spec.Version))
 
 	roles := []RoleModel{}
 	definitionVersion := ""

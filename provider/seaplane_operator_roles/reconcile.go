@@ -21,7 +21,9 @@ type desiredRole struct {
 // resolveDesired renders the full desired role set for a prefix from the
 // discovery definition set. Trust policies are built from the discovery's
 // service-account subjects and the OIDC issuer URL — never hand-written JSON.
-func resolveDesired(specs []public.RoleSpec, definitionVersion, prefix, accountID, partition, issuerURL string) ([]desiredRole, error) {
+func resolveDesired(
+	specs []public.RoleSpec, definitionVersion, prefix, accountID, partition, issuerURL string,
+) ([]desiredRole, error) {
 	roles := make([]desiredRole, 0, len(specs))
 	for _, spec := range specs {
 		name := roleName(prefix, spec.Name)

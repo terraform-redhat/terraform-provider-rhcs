@@ -31,7 +31,9 @@ func fetchDiscovery(ctx context.Context, seaplaneClient *seaplane.Clientset) (*p
 	discovery := &discoveries.Items[0]
 	discovery.Spec.Roles = operatorAndWorkerRoles(discovery)
 	if len(discovery.Spec.Roles) == 0 {
-		return nil, fmt.Errorf("operator role discovery returned no roles (version %s) — platform misconfiguration", discovery.Spec.Version)
+		return nil, fmt.Errorf(
+			"operator role discovery returned no roles (version %s) — platform misconfiguration",
+			discovery.Spec.Version)
 	}
 	return discovery, nil
 }

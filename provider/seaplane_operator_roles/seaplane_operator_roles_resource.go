@@ -6,6 +6,7 @@ package seaplaneoperatorroles
 import (
 	"context"
 	"fmt"
+	"os"
 	"regexp"
 
 	stringvalidator "github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -20,10 +21,23 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	seaplane "github.com/openshift-online/rosa-seaplane-api/clientset"
+
 	"github.com/terraform-redhat/terraform-provider-rhcs/provider/providerdata"
 )
 
-var newIAMClientFunc func(ctx context.Context) (IAMRoleClient, error) = NewAWSIAMClient
+var newIAMClientFunc func(ctx context.Context) (IAMRoleClient, error) = newIAMClient
+
+// newIAMClient returns the in-memory fake IAM client when the provider runs
+// under the subsystem test runner (IS_TEST=true) — the same switch used by
+// the htpasswd and cluster resources — so plan/apply tests exercise the full
+// reconcile flow without calling AWS. In production (and e2e) IS_TEST is
+// never set and the real AWS SDK client is used.
+func newIAMClient(ctx context.Context) (IAMRoleClient, error) {
+	if os.Getenv("IS_TEST") == tagValueTrue {
+		return NewInMemoryIAMClient(), nil
+	}
+	return NewAWSIAMClient(ctx)
+}
 
 type SeaplaneOperatorRolesResource struct {
 	seaplaneClient *seaplane.Clientset
@@ -35,11 +49,15 @@ var _ resource.ResourceWithImportState = &SeaplaneOperatorRolesResource{}
 
 func New() resource.Resource { return &SeaplaneOperatorRolesResource{} }
 
-func (r *SeaplaneOperatorRolesResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+func (r *SeaplaneOperatorRolesResource) Metadata(
+	ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse,
+) {
 	resp.TypeName = req.ProviderTypeName + "_seaplane_operator_roles"
 }
 
-func (r *SeaplaneOperatorRolesResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
+func (r *SeaplaneOperatorRolesResource) Schema(
+	ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse,
+) {
 	resp.Schema = schema.Schema{
 		Description: "Manages the full set of IAM operator roles (and the worker node instance " +
 			"role) required by a ROSA Seaplane V2 (HCP) cluster, for a given operator roles " +
@@ -70,8 +88,9 @@ func (r *SeaplaneOperatorRolesResource) Schema(ctx context.Context, req resource
 				},
 			},
 			"permissions_boundary": schema.StringAttribute{
-				Description: "ARN of the permissions boundary attached to every operator role. Optional; changing it updates the boundary in place.",
-				Optional:    true,
+				Description: "ARN of the permissions boundary attached to every operator role. " +
+					"Optional; changing it updates the boundary in place.",
+				Optional: true,
 			},
 			"account_id": schema.StringAttribute{
 				Description:   "AWS account ID hosting the operator roles.",
@@ -84,7 +103,8 @@ func (r *SeaplaneOperatorRolesResource) Schema(ctx context.Context, req resource
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"definition_version": schema.StringAttribute{
-				Description:   "Version of the Platform API operator role discovery applied to the roles. Roles are tagged with this value for drift detection.",
+				Description: "Version of the Platform API operator role discovery applied to the roles. " +
+					"Roles are tagged with this value for drift detection.",
 				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
@@ -99,13 +119,36 @@ func (r *SeaplaneOperatorRolesResource) Schema(ctx context.Context, req resource
 				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
-						"name":                schema.StringAttribute{Description: "Full IAM role name (`<prefix>-<suffix>`).", Computed: true},
-						"suffix":              schema.StringAttribute{Description: "Role name suffix from the definition set.", Computed: true},
-						"arn":                 schema.StringAttribute{Description: "IAM role ARN.", Computed: true},
-						"is_worker_role":      schema.BoolAttribute{Description: "True for the worker node instance role (EC2 trust).", Computed: true},
-						"service_accounts":    schema.ListAttribute{Description: "OIDC trust subjects of the role. Empty for the worker role.", ElementType: types.StringType, Computed: true},
-						"managed_policy_arns": schema.ListAttribute{Description: "AWS-managed policy ARNs attached to the role.", ElementType: types.StringType, Computed: true},
-						"trust_policy":        schema.StringAttribute{Description: "The role's assume-role (trust) policy document.", Computed: true},
+						attrName: schema.StringAttribute{
+							Description: "Full IAM role name (`<prefix>-<suffix>`).",
+							Computed:    true,
+						},
+						attrSuffix: schema.StringAttribute{
+							Description: "Role name suffix from the definition set.",
+							Computed:    true,
+						},
+						attrARN: schema.StringAttribute{
+							Description: "IAM role ARN.",
+							Computed:    true,
+						},
+						attrIsWorkerRole: schema.BoolAttribute{
+							Description: "True for the worker node instance role (EC2 trust).",
+							Computed:    true,
+						},
+						attrServiceAccounts: schema.ListAttribute{
+							Description: "OIDC trust subjects of the role. Empty for the worker role.",
+							ElementType: types.StringType,
+							Computed:    true,
+						},
+						attrManagedPolicyARNs: schema.ListAttribute{
+							Description: "AWS-managed policy ARNs attached to the role.",
+							ElementType: types.StringType,
+							Computed:    true,
+						},
+						attrTrustPolicy: schema.StringAttribute{
+							Description: "The role's assume-role (trust) policy document.",
+							Computed:    true,
+						},
 					},
 				},
 			},
@@ -113,19 +156,24 @@ func (r *SeaplaneOperatorRolesResource) Schema(ctx context.Context, req resource
 	}
 }
 
-func (r *SeaplaneOperatorRolesResource) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+func (r *SeaplaneOperatorRolesResource) Configure(
+	ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse,
+) {
 	if req.ProviderData == nil {
 		return
 	}
 	shared, ok := req.ProviderData.(*providerdata.ProviderSharedData)
 	if !ok {
-		resp.Diagnostics.AddError("Unexpected provider data", fmt.Sprintf("expected *providerdata.ProviderSharedData, got %T", req.ProviderData))
+		resp.Diagnostics.AddError("Unexpected provider data",
+			fmt.Sprintf("expected *providerdata.ProviderSharedData, got %T", req.ProviderData))
 		return
 	}
 	r.seaplaneClient = shared.SeaplaneClient
 }
 
-func (r *SeaplaneOperatorRolesResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+func (r *SeaplaneOperatorRolesResource) Create(
+	ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse,
+) {
 	state := &ResourceModel{}
 	resp.Diagnostics.Append(req.Plan.Get(ctx, state)...)
 	if resp.Diagnostics.HasError() {
@@ -150,7 +198,9 @@ func (r *SeaplaneOperatorRolesResource) Create(ctx context.Context, req resource
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
-func (r *SeaplaneOperatorRolesResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+func (r *SeaplaneOperatorRolesResource) Read(
+	ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse,
+) {
 	state := &ResourceModel{}
 	resp.Diagnostics.Append(req.State.Get(ctx, state)...)
 	if resp.Diagnostics.HasError() {
@@ -175,7 +225,9 @@ func (r *SeaplaneOperatorRolesResource) Read(ctx context.Context, req resource.R
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
-func (r *SeaplaneOperatorRolesResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+func (r *SeaplaneOperatorRolesResource) Update(
+	ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse,
+) {
 	state := &ResourceModel{}
 	resp.Diagnostics.Append(req.Plan.Get(ctx, state)...)
 	if resp.Diagnostics.HasError() {
@@ -192,13 +244,16 @@ func (r *SeaplaneOperatorRolesResource) Update(ctx context.Context, req resource
 		return
 	}
 	if err := r.apply(ctx, client, state, accountID, partition, true); err != nil {
-		resp.Diagnostics.AddError(fmt.Sprintf("Failed to update operator roles for prefix %q", state.ID.ValueString()), err.Error())
+		resp.Diagnostics.AddError(
+			fmt.Sprintf("Failed to update operator roles for prefix %q", state.ID.ValueString()), err.Error())
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
-func (r *SeaplaneOperatorRolesResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+func (r *SeaplaneOperatorRolesResource) Delete(
+	ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse,
+) {
 	state := &ResourceModel{}
 	resp.Diagnostics.Append(req.State.Get(ctx, state)...)
 	if resp.Diagnostics.HasError() {
@@ -217,12 +272,15 @@ func (r *SeaplaneOperatorRolesResource) Delete(ctx context.Context, req resource
 	}
 	discovery, err := fetchDiscovery(ctx, r.seaplaneClient)
 	if err != nil {
-		resp.Diagnostics.AddError(fmt.Sprintf("Failed to resolve operator role definitions for prefix %q", prefix), err.Error())
+		resp.Diagnostics.AddError(
+			fmt.Sprintf("Failed to resolve operator role definitions for prefix %q", prefix), err.Error())
 		return
 	}
-	desired, err := resolveDesired(discovery.Spec.Roles, discovery.Spec.Version, prefix, accountID, partition, state.OIDCIssuerURL.ValueString())
+	desired, err := resolveDesired(discovery.Spec.Roles, discovery.Spec.Version, prefix,
+		accountID, partition, state.OIDCIssuerURL.ValueString())
 	if err != nil {
-		resp.Diagnostics.AddError(fmt.Sprintf("Failed to resolve operator role definitions for prefix %q", prefix), err.Error())
+		resp.Diagnostics.AddError(
+			fmt.Sprintf("Failed to resolve operator role definitions for prefix %q", prefix), err.Error())
 		return
 	}
 	for _, role := range desired {
@@ -244,11 +302,15 @@ func (r *SeaplaneOperatorRolesResource) Delete(ctx context.Context, req resource
 	}
 }
 
-func (r *SeaplaneOperatorRolesResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+func (r *SeaplaneOperatorRolesResource) ImportState(
+	ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse,
+) {
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-func (r *SeaplaneOperatorRolesResource) deleteRole(ctx context.Context, client IAMRoleClient, role desiredRole, observed *RoleSummary) error {
+func (r *SeaplaneOperatorRolesResource) deleteRole(
+	ctx context.Context, client IAMRoleClient, role desiredRole, observed *RoleSummary,
+) error {
 	if role.IsWorkerRole {
 		if err := client.DeleteInstanceProfile(ctx, role.Name, role.Name); err != nil {
 			return err
@@ -268,7 +330,9 @@ func (r *SeaplaneOperatorRolesResource) deleteRole(ctx context.Context, client I
 	return client.DeleteRole(ctx, role.Name)
 }
 
-func (r *SeaplaneOperatorRolesResource) apply(ctx context.Context, client IAMRoleClient, state *ResourceModel, accountID, partition string, logDetails bool) error {
+func (r *SeaplaneOperatorRolesResource) apply(
+	ctx context.Context, client IAMRoleClient, state *ResourceModel, accountID, partition string, logDetails bool,
+) error {
 	prefix := state.OperatorRolesPrefix.ValueString()
 	issuerURL := state.OIDCIssuerURL.ValueString()
 	permissionsBoundary := state.PermissionsBoundary.ValueString()
@@ -290,7 +354,10 @@ func (r *SeaplaneOperatorRolesResource) apply(ctx context.Context, client IAMRol
 		}
 		actions := planReconcile(role, observed, prefix, discovery.Spec.Version)
 		if actions.ForeignRole {
-			return fmt.Errorf("IAM role %q already exists but is tagged with operator roles prefix %q; refusing to manage a role that belongs to another prefix", role.Name, observed.Tags[rolePrefixTag])
+			return fmt.Errorf(
+				"IAM role %q already exists but is tagged with operator roles prefix %q; "+
+					"refusing to manage a role that belongs to another prefix",
+				role.Name, observed.Tags[rolePrefixTag])
 		}
 		arn := ""
 		if observed != nil {
@@ -334,7 +401,8 @@ func (r *SeaplaneOperatorRolesResource) apply(ctx context.Context, client IAMRol
 			}
 		}
 		if actions.EnsureInstanceProfile || actions.CreateRole && role.IsWorkerRole {
-			if err := client.EnsureInstanceProfile(ctx, role.Name, role.Name, roleTags(prefix, discovery.Spec.Version)); err != nil {
+			if err := client.EnsureInstanceProfile(ctx, role.Name, role.Name,
+				roleTags(prefix, discovery.Spec.Version)); err != nil {
 				return err
 			}
 		}
@@ -356,7 +424,11 @@ func (r *SeaplaneOperatorRolesResource) apply(ctx context.Context, client IAMRol
 	state.Partition = types.StringValue(partition)
 	state.DefinitionVersion = types.StringValue(discovery.Spec.Version)
 	state.InstanceProfileName = types.StringValue(instanceProfileName)
-	state.Roles = roles
+	rolesList, diags := types.ListValueFrom(ctx, rolesObjectType, roles)
+	if diags.HasError() {
+		return fmt.Errorf("converting resolved roles to state: %v", diags)
+	}
+	state.Roles = rolesList
 	return nil
 }
 
@@ -364,7 +436,8 @@ func newClient(ctx context.Context) (IAMRoleClient, diag.Diagnostics) {
 	client, err := newIAMClientFunc(ctx)
 	if err != nil {
 		var diags diag.Diagnostics
-		diags.AddError("Failed to create the AWS IAM client", fmt.Sprintf("%v - hint: verify the AWS credentials configured for the provider", err))
+		diags.AddError("Failed to create the AWS IAM client",
+			fmt.Sprintf("%v - hint: verify the AWS credentials configured for the provider", err))
 		return nil, diags
 	}
 	return client, nil

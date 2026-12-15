@@ -46,8 +46,10 @@ type ResourceModel struct {
 	DefinitionVersion types.String `tfsdk:"definition_version"`
 	// InstanceProfileName is the worker node instance profile name.
 	InstanceProfileName types.String `tfsdk:"instance_profile_name"`
-	// Roles is the resolved role set, in definition order.
-	Roles []RoleModel `tfsdk:"roles"`
+	// Roles is the resolved role set, in definition order. It is a
+	// types.List (not []RoleModel) because it is computed: at plan time on
+	// create it is unknown, and only types.List can hold unknown values.
+	Roles types.List `tfsdk:"roles"`
 }
 
 // DataSourceModel is the state of the rhcs_seaplane_operator_roles data source.

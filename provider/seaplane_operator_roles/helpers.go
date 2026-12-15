@@ -4,6 +4,7 @@
 package seaplaneoperatorroles
 
 import (
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	public "github.com/openshift-online/rosa-seaplane-api/api/v1alpha1/public"
 )
@@ -21,8 +22,36 @@ const (
 
 const rolePrefixTag = TagRolePrefix
 
-// roleDefinition is the discovery API's role spec.
-type roleDefinition = public.RoleSpec
+// Attribute names shared between the resource schema, the data source
+// schema, and rolesObjectType. Declared as constants to keep goconst happy
+// and to guarantee the three stay in sync.
+const (
+	attrName              = "name"
+	attrSuffix            = "suffix"
+	attrARN               = "arn"
+	attrIsWorkerRole      = "is_worker_role"
+	attrServiceAccounts   = "service_accounts"
+	attrManagedPolicyARNs = "managed_policy_arns"
+	attrTrustPolicy       = "trust_policy"
+)
+
+// tagValueTrue is the string value used for boolean IAM role tags and for
+// the IS_TEST flag set by the subsystem Terraform runner.
+const tagValueTrue = "true"
+
+// rolesObjectType mirrors the nested object schema of the computed "roles"
+// attribute. It is needed to convert the resolved []RoleModel into a
+// types.List, which (unlike a plain slice) can hold unknown values at plan
+// time.
+var rolesObjectType = types.ObjectType{AttrTypes: map[string]attr.Type{
+	attrName:              types.StringType,
+	attrSuffix:            types.StringType,
+	attrARN:               types.StringType,
+	attrIsWorkerRole:      types.BoolType,
+	attrServiceAccounts:   types.ListType{ElemType: types.StringType},
+	attrManagedPolicyARNs: types.ListType{ElemType: types.StringType},
+	attrTrustPolicy:       types.StringType,
+}}
 
 // stringList converts a Go string slice to Terraform string values.
 func stringList(values []string) []types.String {
@@ -60,10 +89,10 @@ func operatorAndWorkerRoles(discovery *public.RoleDiscovery) []public.RoleSpec {
 // drift detection (D6 reconciliation).
 func roleTags(prefix, definitionVersion string) map[string]string {
 	return map[string]string{
-		TagRedHatManaged:      "true",
-		TagHypershiftPolicies: "true",
+		TagRedHatManaged:      tagValueTrue,
+		TagHypershiftPolicies: tagValueTrue,
 		TagRolePrefix:         prefix,
-		TagManagedPolicies:    "true",
+		TagManagedPolicies:    tagValueTrue,
 		TagDefinitionVersion:  definitionVersion,
 	}
 }

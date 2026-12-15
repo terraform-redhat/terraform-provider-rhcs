@@ -2619,6 +2619,39 @@ var _ = Describe("Classic Machine Pool", func() {
 			Expect(Terraform.Apply()).NotTo(BeZero())
 		})
 
+		It("reports the missing cluster when it is removed before the default pool is imported", func() {
+			// The cluster passed the readiness check prepared in BeforeEach, but it
+			// no longer exists when the default pool is read:
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/123"),
+					RespondWithJSON(http.StatusNotFound, `
+						{
+							"kind": "Error",
+							"id": "404",
+							"href": "/api/clusters_mgmt/v1/errors/404",
+							"code": "CLUSTERS-MGMT-404",
+							"reason": "Cluster '123' not found"
+						}`),
+				),
+			)
+			Terraform.Source(`
+				  resource "rhcs_machine_pool" "worker" {
+					cluster      = "123"
+					name         = "worker"
+					machine_type = "r5.xlarge"
+					replicas     = 2
+				  }
+				`)
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).NotTo(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Can't find cluster with identifier '123'")
+			runOutput.VerifyErrorDoesNotContainSubstring("was deleted and a new machine pool with that name may not be created")
+			pools, err := JQ(`.resources[]? | select(.type == "rhcs_machine_pool")`, Terraform.State())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(pools).To(BeEmpty())
+		})
+
 		It("is automatically imported and updates applied", func() {
 			// Import automatically "Create()", and update the # of replicas: 2 -> 4
 			// Prepare the server:
@@ -2840,7 +2873,7 @@ var _ = Describe("Classic Machine Pool", func() {
 			)
 		}
 
-		createPool := func(clusterId string, poolId string) {
+		createPool := func(clusterId string, poolId string, extraAttributes string) {
 			prepareClusterRead(clusterId)
 			TestServer.AppendHandlers(
 				CombineHandlers(
@@ -2869,10 +2902,12 @@ var _ = Describe("Classic Machine Pool", func() {
 			  name         = "{{.PoolId}}"
 			  machine_type = "r5.xlarge"
 			  replicas     = 3
+			  {{.ExtraAttributes}}
 			}
 		  `,
 				"PoolId", poolId,
-				"ClusterId", clusterId))
+				"ClusterId", clusterId,
+				"ExtraAttributes", extraAttributes))
 
 			// Run the apply command:
 			runOutput := Terraform.Apply()
@@ -2883,8 +2918,79 @@ var _ = Describe("Classic Machine Pool", func() {
 			Expect(resource).To(MatchJQ(".attributes.name", poolId))
 		}
 
+		poolPath := "/api/clusters_mgmt/v1/clusters/" + clusterId + "/machine_pools/pool1"
+		poolsPath := "/api/clusters_mgmt/v1/clusters/" + clusterId + "/machine_pools"
+
+		clusterNotFound := `{
+		  "kind": "Error",
+		  "id": "404",
+		  "href": "/api/clusters_mgmt/v1/errors/404",
+		  "code": "CLUSTERS-MGMT-404",
+		  "reason": "Cluster '123' not found"
+		}`
+
+		poolNotFound := `{
+		  "kind": "Error",
+		  "id": "404",
+		  "href": "/api/clusters_mgmt/v1/errors/404",
+		  "code": "CLUSTERS-MGMT-404",
+		  "reason": "Machine pool with id 'pool1' not found."
+		}`
+
+		apiError := func(status int) string {
+			return EvaluateTemplate(`{
+			  "kind": "Error",
+			  "id": "{{.Status}}",
+			  "href": "/api/clusters_mgmt/v1/errors/{{.Status}}",
+			  "code": "CLUSTERS-MGMT-{{.Status}}",
+			  "reason": "{{.Reason}}"
+			}`,
+				"Status", status,
+				"Reason", http.StatusText(status))
+		}
+
+		twoPools := `{
+		  "kind": "MachinePoolList",
+		  "page": 1,
+		  "size": 2,
+		  "total": 2,
+		  "items": [
+		    {"kind": "MachinePool", "id": "worker", "replicas": 2, "instance_type": "m5.xlarge"},
+		    {"kind": "MachinePool", "id": "pool1", "replicas": 3, "instance_type": "r5.xlarge"}
+		  ]
+		}`
+
+		// requestsSince returns the method and path of every request received after
+		// the first n requests, so a test can assert what a single command sent.
+		requestsSince := func(n int) []string {
+			var requests []string
+			for _, req := range TestServer.ReceivedRequests()[n:] {
+				requests = append(requests, req.Method+" "+req.URL.Path)
+			}
+			return requests
+		}
+
+		expectPoolInState := func() {
+			resource := Terraform.Resource("rhcs_machine_pool", "pool1")
+			Expect(resource).To(MatchJQ(".attributes.id", "pool1"))
+		}
+
+		expectPoolNotInState := func() {
+			pools, err := JQ(`.resources[]? | select(.type == "rhcs_machine_pool")`, Terraform.State())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(pools).To(BeEmpty())
+		}
+
+		// extraPoolAttributes is appended to the configuration of the pool that every
+		// test in this context starts with. Nested contexts set it in BeforeEach.
+		var extraPoolAttributes string
+
 		BeforeEach(func() {
-			createPool(clusterId, "pool1")
+			extraPoolAttributes = ""
+		})
+
+		JustBeforeEach(func() {
+			createPool(clusterId, "pool1", extraPoolAttributes)
 		})
 
 		It("can delete a machine pool", func() {
@@ -2958,7 +3064,10 @@ var _ = Describe("Classic Machine Pool", func() {
 
 			// Re-apply w/ empty source so that pool1 is (attempted) deleted
 			Terraform.Source("")
-			Expect(Terraform.Apply()).NotTo(BeZero())
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).NotTo(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Cannot delete machine pool")
+			expectPoolInState()
 		})
 		It("will ignore the error if delete fails and is the last pool", func() {
 			// Prepare for refresh (Read) of the pools prior to changes
@@ -3003,6 +3112,168 @@ var _ = Describe("Classic Machine Pool", func() {
 			// Last pool, we ignore the error, so this succeeds
 			runOutput := Terraform.Apply()
 			Expect(runOutput.ExitCode).To(BeZero())
+		})
+
+		It("removes the pool from the state during refresh when the cluster no longer exists", func() {
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/"+clusterId),
+					RespondWithJSON(http.StatusNotFound, clusterNotFound),
+				),
+			)
+
+			requestsBefore := len(TestServer.ReceivedRequests())
+			runOutput := Terraform.Run("apply", "-refresh-only", "-auto-approve")
+			Expect(runOutput.ExitCode).To(BeZero())
+			expectPoolNotInState()
+			Expect(requestsSince(requestsBefore)).To(Equal([]string{
+				http.MethodGet + " /api/clusters_mgmt/v1/clusters/" + clusterId,
+			}))
+		})
+
+		It("destroys without sending a delete request when the cluster no longer exists", func() {
+			// The refresh that precedes the destroy is the only request expected:
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/clusters/"+clusterId),
+					RespondWithJSON(http.StatusNotFound, clusterNotFound),
+				),
+			)
+
+			requestsBefore := len(TestServer.ReceivedRequests())
+			runOutput := Terraform.Destroy()
+			Expect(runOutput.ExitCode).To(BeZero())
+			runOutput.VerifyErrorDoesNotContainSubstring("Cannot delete machine pool")
+			expectPoolNotInState()
+			Expect(requestsSince(requestsBefore)).NotTo(ContainElement(http.MethodDelete + " " + poolPath))
+		})
+
+		It("treats a not found response to the delete request as success when the cluster no longer exists", func() {
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodDelete, poolPath),
+					RespondWithJSON(http.StatusNotFound, clusterNotFound),
+				),
+			)
+
+			// Skip the refresh so that the delete request is sent, as happens when the
+			// cluster is removed after the refresh:
+			requestsBefore := len(TestServer.ReceivedRequests())
+			runOutput := Terraform.Run("destroy", "-refresh=false", "-auto-approve")
+			Expect(runOutput.ExitCode).To(BeZero())
+			runOutput.VerifyErrorDoesNotContainSubstring("Cannot delete machine pool")
+			runOutput.VerifyOutputDoesNotContainSubstring("Cannot delete machine pool")
+			expectPoolNotInState()
+			Expect(requestsSince(requestsBefore)).To(Equal([]string{
+				http.MethodDelete + " " + poolPath,
+			}))
+		})
+
+		It("treats a not found response to the delete request as success when the pool no longer exists", func() {
+			preparePoolRead(clusterId, "pool1")
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodDelete, poolPath),
+					RespondWithJSON(http.StatusNotFound, poolNotFound),
+				),
+			)
+
+			Terraform.Source("")
+			requestsBefore := len(TestServer.ReceivedRequests())
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+			runOutput.VerifyOutputDoesNotContainSubstring("Cannot delete machine pool")
+			expectPoolNotInState()
+			Expect(requestsSince(requestsBefore)).NotTo(ContainElement(http.MethodGet + " " + poolsPath))
+		})
+
+		for _, status := range []int{http.StatusForbidden, http.StatusInternalServerError} {
+			It("keeps the pool in the state when reading the cluster fails with "+http.StatusText(status), func() {
+				// Routed rather than appended because the SDK retries GET requests
+				// that fail with a server error:
+				TestServer.RouteToHandler(
+					http.MethodGet,
+					"/api/clusters_mgmt/v1/clusters/"+clusterId,
+					RespondWithJSON(status, apiError(status)),
+				)
+
+				runOutput := Terraform.Run("apply", "-refresh-only", "-auto-approve")
+				Expect(runOutput.ExitCode).NotTo(BeZero())
+				runOutput.VerifyErrorContainsSubstring("Can't find cluster")
+				expectPoolInState()
+			})
+
+			It("keeps the pool in the state when deleting it fails with "+http.StatusText(status), func() {
+				preparePoolRead(clusterId, "pool1")
+				TestServer.AppendHandlers(
+					CombineHandlers(
+						VerifyRequest(http.MethodDelete, poolPath),
+						RespondWithJSON(status, apiError(status)),
+					),
+					CombineHandlers(
+						VerifyRequest(http.MethodGet, poolsPath),
+						RespondWithJSON(http.StatusOK, twoPools),
+					),
+				)
+
+				Terraform.Source("")
+				runOutput := Terraform.Apply()
+				Expect(runOutput.ExitCode).NotTo(BeZero())
+				runOutput.VerifyErrorContainsSubstring("Cannot delete machine pool with identifier 'pool1'")
+				expectPoolInState()
+			})
+		}
+
+		It("keeps the pool in the state when reading the pool fails", func() {
+			prepareClusterRead(clusterId)
+			// Routed rather than appended because the SDK retries GET requests that
+			// fail with a server error:
+			TestServer.RouteToHandler(
+				http.MethodGet,
+				poolPath,
+				RespondWithJSON(http.StatusInternalServerError, apiError(http.StatusInternalServerError)),
+			)
+
+			runOutput := Terraform.Run("apply", "-refresh-only", "-auto-approve")
+			Expect(runOutput.ExitCode).NotTo(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Failed to fetch machine pool")
+			expectPoolInState()
+		})
+
+		Context("with ignore_deletion_error enabled", func() {
+			BeforeEach(func() {
+				extraPoolAttributes = "ignore_deletion_error = true"
+			})
+
+			It("removes the pool without a warning when the delete request returns not found", func() {
+				TestServer.AppendHandlers(
+					CombineHandlers(
+						VerifyRequest(http.MethodDelete, poolPath),
+						RespondWithJSON(http.StatusNotFound, clusterNotFound),
+					),
+				)
+
+				runOutput := Terraform.Run("destroy", "-refresh=false", "-auto-approve")
+				Expect(runOutput.ExitCode).To(BeZero())
+				runOutput.VerifyOutputDoesNotContainSubstring("Cannot delete machine pool")
+				expectPoolNotInState()
+			})
+
+			It("removes the pool with a warning when the delete request fails", func() {
+				preparePoolRead(clusterId, "pool1")
+				TestServer.AppendHandlers(
+					CombineHandlers(
+						VerifyRequest(http.MethodDelete, poolPath),
+						RespondWithJSON(http.StatusInternalServerError, apiError(http.StatusInternalServerError)),
+					),
+				)
+
+				Terraform.Source("")
+				runOutput := Terraform.Apply()
+				Expect(runOutput.ExitCode).To(BeZero())
+				runOutput.VerifyOutputContainsSubstring("An error occurred deleting the pool")
+				expectPoolNotInState()
+			})
 		})
 	})
 })

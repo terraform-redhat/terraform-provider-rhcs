@@ -19,12 +19,10 @@ const (
 	TagDefinitionVersion  = "rosa_definition_version"
 )
 
-const discoveryName = "operator-roles"
-
 const rolePrefixTag = TagRolePrefix
 
 // roleDefinition is the discovery API's role spec.
-type roleDefinition = public.OperatorRoleSpec
+type roleDefinition = public.RoleSpec
 
 // stringList converts a Go string slice to Terraform string values.
 func stringList(values []string) []types.String {
@@ -39,8 +37,22 @@ func stringList(values []string) []types.String {
 }
 
 // isWorkerRole returns true when the spec is the worker instance role.
-func isWorkerRole(spec public.OperatorRoleSpec) bool {
-	return spec.Kind == public.OperatorRoleKindWorker
+func isWorkerRole(spec public.RoleSpec) bool {
+	return spec.Kind == public.RoleKindWorker
+}
+
+// operatorAndWorkerRoles filters the discovery set to the role kinds this
+// resource manages. Installer roles are provisioned by separate setup and
+// must not be created here (mirrors the rosa CLI behaviour).
+func operatorAndWorkerRoles(discovery *public.RoleDiscovery) []public.RoleSpec {
+	roles := make([]public.RoleSpec, 0, len(discovery.Spec.Roles))
+	for _, role := range discovery.Spec.Roles {
+		if role.Kind != public.RoleKindOperatorRole && role.Kind != public.RoleKindWorker {
+			continue
+		}
+		roles = append(roles, role)
+	}
+	return roles
 }
 
 // roleTags returns the discovery tags applied to every role created from
@@ -48,11 +60,11 @@ func isWorkerRole(spec public.OperatorRoleSpec) bool {
 // drift detection (D6 reconciliation).
 func roleTags(prefix, definitionVersion string) map[string]string {
 	return map[string]string{
-		TagRedHatManaged:     "true",
+		TagRedHatManaged:      "true",
 		TagHypershiftPolicies: "true",
-		TagRolePrefix:        prefix,
-		TagManagedPolicies:   "true",
-		TagDefinitionVersion: definitionVersion,
+		TagRolePrefix:         prefix,
+		TagManagedPolicies:    "true",
+		TagDefinitionVersion:  definitionVersion,
 	}
 }
 

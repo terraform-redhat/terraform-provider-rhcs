@@ -8,7 +8,7 @@ description: |-
 
 # rhcs_seaplane_operator_roles (Resource)
 
-Manages the full set of IAM operator roles (and the worker node instance role) required by a ROSA Seaplane V2 (HCP) cluster, for a given operator roles prefix and OIDC issuer. Role definitions are fetched from the Seaplane Platform API OperatorRoleDiscovery singleton (the single source of truth), so no hand-written IAM JSON is needed.
+Manages the full set of IAM operator roles (and the worker node instance role) required by a ROSA Seaplane V2 (HCP) cluster, for a given operator roles prefix and OIDC issuer. Role definitions are fetched from the Seaplane Platform API RoleDiscovery endpoint (the single source of truth), so no hand-written IAM JSON is needed.
 
 On refresh the roles are reconciled against the discovery set: missing policies are attached, drifted trust policies and tags are repaired, and roles are tagged with the applied `definition_version`. Policies are only ever attached (never detached), so roles shared with running V1-managed clusters are never broken.
 

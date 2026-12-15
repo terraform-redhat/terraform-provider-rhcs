@@ -82,9 +82,9 @@ func (f *fakeIAMClient) ListRolesByPrefix(_ context.Context, prefix string) ([]R
 }
 
 func TestResolveDesiredFromDiscovery(t *testing.T) {
-	specs := []public.OperatorRoleSpec{
-		{Name: "ingress", ServiceAccounts: []string{"system:serviceaccount:openshift-ingress-operator:ingress-operator"}, ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAIngressOperatorPolicy"}, Kind: public.OperatorRoleKindOperatorRole, Description: "ingress"},
-		{Name: "ROSA-Worker-Role", ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAWorkerInstancePolicy"}, Kind: public.OperatorRoleKindWorker, Description: "worker"},
+	specs := []public.RoleSpec{
+		{Name: "ingress", ServiceAccounts: []string{"system:serviceaccount:openshift-ingress-operator:ingress-operator"}, ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAIngressOperatorPolicy"}, Kind: public.RoleKindOperatorRole, Description: "ingress"},
+		{Name: "ROSA-Worker-Role", ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAWorkerInstancePolicy"}, Kind: public.RoleKindWorker, Description: "worker"},
 	}
 	desired, err := resolveDesired(specs, "0.1.0", "test-prefix", "123456789012", "aws", "https://oidc.example.com/abcd")
 	if err != nil {
@@ -102,8 +102,8 @@ func TestResolveDesiredFromDiscovery(t *testing.T) {
 }
 
 func TestPlanReconcileCreate(t *testing.T) {
-	specs := []public.OperatorRoleSpec{
-		{Name: "ingress", ServiceAccounts: []string{"system:serviceaccount:openshift-ingress-operator:ingress-operator"}, ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAIngressOperatorPolicy"}, Kind: public.OperatorRoleKindOperatorRole},
+	specs := []public.RoleSpec{
+		{Name: "ingress", ServiceAccounts: []string{"system:serviceaccount:openshift-ingress-operator:ingress-operator"}, ManagedPolicyArns: []string{"arn:aws:iam::aws:policy/service-role/ROSAIngressOperatorPolicy"}, Kind: public.RoleKindOperatorRole},
 	}
 	desired, _ := resolveDesired(specs, "0.1.0", "my-prefix", "123456789012", "aws", "https://oidc.example.com/abcd")
 	actions := planReconcile(desired[0], nil, "my-prefix", "0.1.0")
@@ -120,5 +120,24 @@ func TestResourceModelFields(t *testing.T) {
 	}
 	if m.OperatorRolesPrefix.ValueString() != "my-prefix" {
 		t.Fatalf("unexpected prefix")
+	}
+}
+
+func TestOperatorAndWorkerRolesFiltersInstaller(t *testing.T) {
+	discovery := &public.RoleDiscovery{}
+	discovery.Spec.Version = "0.3.1"
+	discovery.Spec.Roles = []public.RoleSpec{
+		{Name: "ingress", Kind: public.RoleKindOperatorRole},
+		{Name: "ROSA-Worker-Role", Kind: public.RoleKindWorker},
+		{Name: "rosa-installer", Kind: public.RoleKindInstaller},
+	}
+	roles := operatorAndWorkerRoles(discovery)
+	if len(roles) != 2 {
+		t.Fatalf("expected 2 operator/worker roles, got %d: %+v", len(roles), roles)
+	}
+	for _, role := range roles {
+		if role.Kind == public.RoleKindInstaller {
+			t.Fatalf("installer role should have been filtered out: %+v", role)
+		}
 	}
 }

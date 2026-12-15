@@ -44,20 +44,20 @@ func (r *SeaplaneOperatorRolesResource) Schema(ctx context.Context, req resource
 		Description: "Manages the full set of IAM operator roles (and the worker node instance " +
 			"role) required by a ROSA Seaplane V2 (HCP) cluster, for a given operator roles " +
 			"prefix and OIDC issuer. Role definitions are fetched from the Seaplane Platform API " +
-			"OperatorRoleDiscovery singleton (the single source of truth), so no hand-written IAM JSON is needed. " +
+			"RoleDiscovery endpoint (the single source of truth), so no hand-written IAM JSON is needed. " +
 			"On refresh the roles are reconciled against the discovery set: missing " +
 			"policies are attached, drifted trust policies and tags are repaired, and roles are " +
 			"tagged with the applied `definition_version`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
-				Description: "The operator roles prefix (also used as the import key).",
-				Computed:    true,
+				Description:   "The operator roles prefix (also used as the import key).",
+				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"operator_roles_prefix": schema.StringAttribute{
 				Description: "Prefix prepended to every operator role name " +
 					"(roles are named `<prefix>-<suffix>`). Changing this replaces the role set.",
-				Required: true,
+				Required:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},
 			"oidc_issuer_url": schema.StringAttribute{
@@ -74,38 +74,38 @@ func (r *SeaplaneOperatorRolesResource) Schema(ctx context.Context, req resource
 				Optional:    true,
 			},
 			"account_id": schema.StringAttribute{
-				Description: "AWS account ID hosting the operator roles.",
-				Computed:    true,
+				Description:   "AWS account ID hosting the operator roles.",
+				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"partition": schema.StringAttribute{
-				Description: "AWS partition the roles live in (`aws`, `aws-cn`, or `aws-us-gov`).",
-				Computed:    true,
+				Description:   "AWS partition the roles live in (`aws`, `aws-cn`, or `aws-us-gov`).",
+				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"definition_version": schema.StringAttribute{
-				Description: "Version of the Platform API operator role discovery applied to the roles. Roles are tagged with this value for drift detection.",
-				Computed:    true,
+				Description:   "Version of the Platform API operator role discovery applied to the roles. Roles are tagged with this value for drift detection.",
+				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"instance_profile_name": schema.StringAttribute{
-				Description: "Name of the worker node EC2 instance profile.",
-				Computed:    true,
+				Description:   "Name of the worker node EC2 instance profile.",
+				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"roles": schema.ListNestedAttribute{
-				Description: "The resolved operator role set, in definition order.",
-				Computed:    true,
+				Description:   "The resolved operator role set, in definition order.",
+				Computed:      true,
 				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
-						"name":                  schema.StringAttribute{Description: "Full IAM role name (`<prefix>-<suffix>`).", Computed: true},
-						"suffix":                schema.StringAttribute{Description: "Role name suffix from the definition set.", Computed: true},
-						"arn":                   schema.StringAttribute{Description: "IAM role ARN.", Computed: true},
-						"is_worker_role":        schema.BoolAttribute{Description: "True for the worker node instance role (EC2 trust).", Computed: true},
-						"service_accounts":      schema.ListAttribute{Description: "OIDC trust subjects of the role. Empty for the worker role.", ElementType: types.StringType, Computed: true},
-						"managed_policy_arns":   schema.ListAttribute{Description: "AWS-managed policy ARNs attached to the role.", ElementType: types.StringType, Computed: true},
-						"trust_policy":          schema.StringAttribute{Description: "The role's assume-role (trust) policy document.", Computed: true},
+						"name":                schema.StringAttribute{Description: "Full IAM role name (`<prefix>-<suffix>`).", Computed: true},
+						"suffix":              schema.StringAttribute{Description: "Role name suffix from the definition set.", Computed: true},
+						"arn":                 schema.StringAttribute{Description: "IAM role ARN.", Computed: true},
+						"is_worker_role":      schema.BoolAttribute{Description: "True for the worker node instance role (EC2 trust).", Computed: true},
+						"service_accounts":    schema.ListAttribute{Description: "OIDC trust subjects of the role. Empty for the worker role.", ElementType: types.StringType, Computed: true},
+						"managed_policy_arns": schema.ListAttribute{Description: "AWS-managed policy ARNs attached to the role.", ElementType: types.StringType, Computed: true},
+						"trust_policy":        schema.StringAttribute{Description: "The role's assume-role (trust) policy document.", Computed: true},
 					},
 				},
 			},

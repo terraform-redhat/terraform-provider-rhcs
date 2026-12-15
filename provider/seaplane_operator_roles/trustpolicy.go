@@ -30,7 +30,7 @@ func buildEC2TrustPolicy() string {
 // an operator role, conditioned on the role's service accounts (sub) and the
 // "openshift" audience. Mirrors the rosa CLI's trust-policy construction and
 // the server-side operator role discovery definition.
-func buildWebIdentityTrustPolicy(partition, accountID, issuerURL string, role public.OperatorRoleSpec) (string, error) {
+func buildWebIdentityTrustPolicy(partition, accountID, issuerURL string, role public.RoleSpec) (string, error) {
 	if isWorkerRole(role) {
 		return "", fmt.Errorf("role %q is the worker role; use EC2 trust", role.Name)
 	}

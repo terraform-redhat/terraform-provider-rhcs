@@ -17,7 +17,13 @@ limitations under the License.
 package classic
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2/dsl/core"             // nolint
 	. "github.com/onsi/gomega"                         // nolint
@@ -1157,6 +1163,862 @@ var _ = Describe("Identity provider creation", func() {
 	    				`)
 						runOutput := Terraform.Apply()
 						Expect(runOutput.ExitCode).To(BeZero())
+					})
+
+					It("Should refresh htpasswd users from the server when an update fails partway and reconcile on retry", func() {
+						const (
+							idpsPath  = "/api/clusters_mgmt/v1/clusters/123/identity_providers"
+							idpPath   = idpsPath + "/456"
+							usersPath = idpPath + "/htpasswd_users"
+						)
+
+						// Model of the htpasswd users the server holds, keyed by username.
+						// Terraform drives the provider sequentially, so the handlers below
+						// are never called concurrently.
+						serverUsers := map[string]string{}
+						lastUserID := 0
+						addUser := func(username string) string {
+							lastUserID++
+							id := strconv.Itoa(lastUserID)
+							serverUsers[username] = id
+							return id
+						}
+
+						// failSecondAdd reproduces the partial failure: the backend accepts
+						// the first htpasswd user and then rejects the next one with
+						// CLUSTERS-MGMT-409 'Another IDP update in progress'.
+						failSecondAdd := false
+						addsSeen := 0
+						addedBeforeFailure := ""
+						// failUserList makes the htpasswd user list unreadable;
+						// failListAfterConflict arms it the moment the update fails, to
+						// exercise the fallback that keeps the prior state.
+						failUserList := false
+						failListAfterConflict := false
+						// failAdds rejects every add, so that an apply that both patches
+						// and adds can only get the patch through. failPatches rejects
+						// every patch, so that an update fails before it reaches a user
+						// it was meant to patch.
+						failAdds := false
+						failPatches := false
+						addedUsernames := []string{}
+						addedPasswords := map[string]string{}
+						patchedIDs := []string{}
+						patchedPasswords := map[string]string{}
+						rejectedPatchIDs := []string{}
+						deletedIDs := []string{}
+						emptyIDRequests := []string{}
+						decodeErrors := []string{}
+
+						// Decode a request body, or record the failure and reject the request
+						// before touching the model. Only the error is recorded: the body
+						// carries credentials and must not reach the failure output.
+						decodeBody := func(w http.ResponseWriter, r *http.Request, into any) bool {
+							if err := json.NewDecoder(r.Body).Decode(into); err != nil {
+								decodeErrors = append(decodeErrors,
+									fmt.Sprintf("%s %s: %v", r.Method, r.URL.Path, err))
+								RespondWithJSON(http.StatusBadRequest, `{
+									"kind": "Error",
+									"id": "400",
+									"code": "CLUSTERS-MGMT-400",
+									"reason": "Malformed request body"
+								}`)(w, r)
+								return false
+							}
+							return true
+						}
+
+						idpJSON := `{
+							"kind": "IdentityProvider",
+							"id": "456",
+							"type": "HTPasswdIdentityProvider",
+							"mapping_method": "claim",
+							"name": "my-ip",
+							"htpasswd": {}
+						}`
+
+						// The refresh response deliberately carries no user list: Read appends
+						// the returned users to the ones already in state, and that separate
+						// defect is out of the scope of this test.
+						TestServer.RouteToHandler(http.MethodGet, idpPath,
+							RespondWithJSON(http.StatusOK, idpJSON))
+
+						TestServer.RouteToHandler(http.MethodPost, idpsPath,
+							func(w http.ResponseWriter, r *http.Request) {
+								var body struct {
+									HTPasswd struct {
+										Users struct {
+											Items []struct {
+												Username string `json:"username"`
+											} `json:"items"`
+										} `json:"users"`
+									} `json:"htpasswd"`
+								}
+								if !decodeBody(w, r, &body) {
+									return
+								}
+								for _, item := range body.HTPasswd.Users.Items {
+									addUser(item.Username)
+								}
+								RespondWithJSON(http.StatusOK, idpJSON)(w, r)
+							})
+
+						TestServer.RouteToHandler(http.MethodGet, usersPath,
+							func(w http.ResponseWriter, r *http.Request) {
+								if failUserList {
+									RespondWithJSON(http.StatusInternalServerError, `{
+										"kind": "Error",
+										"id": "500",
+										"code": "CLUSTERS-MGMT-500",
+										"reason": "Unable to list htpasswd users"
+									}`)(w, r)
+									return
+								}
+								items := []string{}
+								for username, id := range serverUsers {
+									items = append(items, fmt.Sprintf(
+										`{"kind": "HTPasswdUser", "id": %q, "username": %q}`, id, username))
+								}
+								RespondWithJSON(http.StatusOK, fmt.Sprintf(
+									`{"kind": "HTPasswdUserList", "page": 1, "size": %d, "total": %d, "items": [%s]}`,
+									len(items), len(items), strings.Join(items, ", ")))(w, r)
+							})
+
+						TestServer.RouteToHandler(http.MethodPost, usersPath,
+							func(w http.ResponseWriter, r *http.Request) {
+								var body struct {
+									Username string `json:"username"`
+									Password string `json:"password"`
+								}
+								if !decodeBody(w, r, &body) {
+									return
+								}
+								addsSeen++
+								if failAdds {
+									RespondWithJSON(http.StatusConflict, `{
+										"kind": "Error",
+										"id": "409",
+										"code": "CLUSTERS-MGMT-409",
+										"reason": "Another IDP update in progress"
+									}`)(w, r)
+									return
+								}
+								if failSecondAdd && addsSeen > 1 {
+									// Arm the list failure exactly when the update fails, so
+									// that the refresh that follows is the call that cannot
+									// read the server's users.
+									if failListAfterConflict {
+										failUserList = true
+									}
+									RespondWithJSON(http.StatusConflict, `{
+										"kind": "Error",
+										"id": "409",
+										"code": "CLUSTERS-MGMT-409",
+										"reason": "Another IDP update in progress"
+									}`)(w, r)
+									return
+								}
+								if _, ok := serverUsers[body.Username]; ok {
+									// Adding a user that the server already has is what the
+									// provider used to do after a partially applied update.
+									RespondWithJSON(http.StatusConflict, `{
+										"kind": "Error",
+										"id": "409",
+										"code": "CLUSTERS-MGMT-409",
+										"reason": "User already exists"
+									}`)(w, r)
+									return
+								}
+								if failSecondAdd {
+									addedBeforeFailure = body.Username
+								}
+								addedUsernames = append(addedUsernames, body.Username)
+								addedPasswords[body.Username] = body.Password
+								id := addUser(body.Username)
+								RespondWithJSON(http.StatusCreated, fmt.Sprintf(
+									`{"kind": "HTPasswdUser", "id": %q, "username": %q}`, id, body.Username))(w, r)
+							})
+
+						// An empty user id collapses to the collection path. That is the
+						// CLUSTERS-MGMT-404 this fix must never trigger again, so record it
+						// instead of serving it.
+						emptyIDGuard := func(w http.ResponseWriter, r *http.Request) {
+							emptyIDRequests = append(emptyIDRequests, r.Method)
+							RespondWithJSON(http.StatusNotFound, `{
+								"kind": "Error",
+								"id": "404",
+								"code": "CLUSTERS-MGMT-404",
+								"reason": "The path does not exist"
+							}`)(w, r)
+						}
+						TestServer.RouteToHandler(http.MethodDelete, usersPath, emptyIDGuard)
+						TestServer.RouteToHandler(http.MethodPatch, usersPath, emptyIDGuard)
+
+						userPathRE := regexp.MustCompile(`^` + regexp.QuoteMeta(usersPath) + `/[^/]+$`)
+						TestServer.RouteToHandler(http.MethodPatch, userPathRE,
+							func(w http.ResponseWriter, r *http.Request) {
+								var body struct {
+									Password string `json:"password"`
+								}
+								if !decodeBody(w, r, &body) {
+									return
+								}
+								id := strings.TrimPrefix(r.URL.Path, usersPath+"/")
+								if failPatches {
+									rejectedPatchIDs = append(rejectedPatchIDs, id)
+									RespondWithJSON(http.StatusConflict, `{
+										"kind": "Error",
+										"id": "409",
+										"code": "CLUSTERS-MGMT-409",
+										"reason": "Another IDP update in progress"
+									}`)(w, r)
+									return
+								}
+								patchedIDs = append(patchedIDs, id)
+								patchedPasswords[id] = body.Password
+								RespondWithJSON(http.StatusOK, fmt.Sprintf(
+									`{"kind": "HTPasswdUser", "id": %q}`, id))(w, r)
+							})
+						TestServer.RouteToHandler(http.MethodDelete, userPathRE,
+							func(w http.ResponseWriter, r *http.Request) {
+								id := strings.TrimPrefix(r.URL.Path, usersPath+"/")
+								deletedIDs = append(deletedIDs, id)
+								for username, userID := range serverUsers {
+									if userID == id {
+										delete(serverUsers, username)
+									}
+								}
+								w.WriteHeader(http.StatusNoContent)
+							})
+
+						// Create the identity provider with two users:
+						Terraform.Source(`
+							resource "rhcs_identity_provider" "my_idp" {
+								cluster = "123"
+								name    = "my-ip"
+								htpasswd = {
+									users = [{
+										username = "my-user",
+										password = "` + htpasswdValidPass + `"
+									},
+									{
+										username = "my-user2",
+										password = "` + htpasswdValidPass2 + `"
+									}]
+								}
+							}
+						`)
+						runOutput := Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(serverUsers).To(HaveLen(2))
+						myUser2ID := serverUsers["my-user2"]
+						Expect(myUser2ID).ToNot(BeEmpty())
+
+						// Drop one user and add two. The delete and the first add succeed,
+						// then the second add fails:
+						failSecondAdd = true
+						addsSeen = 0
+						Terraform.Source(`
+							resource "rhcs_identity_provider" "my_idp" {
+								cluster = "123"
+								name    = "my-ip"
+								htpasswd = {
+									users = [{
+										username = "my-user",
+										password = "` + htpasswdValidPass + `"
+									},
+									{
+										username = "my-user3",
+										password = "` + htpasswdValidPass2 + `"
+									},
+									{
+										username = "my-user4",
+										password = "` + htpasswdValidPass2 + `"
+									}]
+								}
+							}
+						`)
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).ToNot(BeZero())
+						runOutput.VerifyErrorContainsSubstring("Can't patch/add identity provider user")
+						Expect(addedBeforeFailure).ToNot(BeEmpty())
+						// The user dropped from the configuration was deleted by its own id:
+						Expect(deletedIDs).To(ConsistOf(myUser2ID))
+
+						// The update was only partially applied, so the state must describe
+						// the users the server actually holds, not the plan: the user that
+						// was created before the failure is in state, the user the plan
+						// never managed to create is not, and the user that was deleted is
+						// gone:
+						expectedAfterFailure := []string{"my-user", addedBeforeFailure}
+						sort.Strings(expectedAfterFailure)
+						resource := Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(`.attributes.htpasswd.users | length`, 2))
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							strings.Join(expectedAfterFailure, ",")))
+						// The password of the user that was already in state is preserved,
+						// and the user created before the failure carries the password the
+						// plan created it with:
+						Expect(resource).To(MatchJQ(
+							`.attributes.htpasswd.users[] | select(.username == "my-user") .password`,
+							htpasswdValidPass))
+						Expect(resource).To(MatchJQ(
+							fmt.Sprintf(`.attributes.htpasswd.users[] | select(.username == %q) .password`,
+								addedBeforeFailure),
+							htpasswdValidPass2))
+
+						// Applying the same configuration again reconciles the difference:
+						failSecondAdd = false
+						addsSeen = 0
+						addsBeforeRetry := len(addedUsernames)
+						patchesBeforeRetry := len(patchedIDs)
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+
+						// No request was sent with an empty user id, and only the user that
+						// is still missing was created:
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(addedUsernames[addsBeforeRetry:]).To(HaveLen(1))
+						Expect(addedUsernames[addsBeforeRetry:]).ToNot(
+							ContainElement(addedBeforeFailure))
+						// The user the failed update had already created is left alone. The
+						// refresh put it into state with the password it was created with,
+						// so the retry sees no change for it. Patching it would start
+						// another identity provider update and make the retry fail again:
+						Expect(patchedIDs[patchesBeforeRetry:]).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(3))
+						Expect(serverUsers).To(HaveKey("my-user"))
+						Expect(serverUsers).To(HaveKey("my-user3"))
+						Expect(serverUsers).To(HaveKey("my-user4"))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							"my-user,my-user3,my-user4"))
+
+						// Remove a user on the server only, as another client would, so that
+						// state lists a user whose server id can no longer be resolved. Then
+						// remove it from the configuration too. There is nothing left to
+						// delete, so the apply must succeed without sending the empty id:
+						delete(serverUsers, "my-user4")
+						addsSoFar := len(addedUsernames)
+						deletesSoFar := len(deletedIDs)
+						Terraform.Source(`
+							resource "rhcs_identity_provider" "my_idp" {
+								cluster = "123"
+								name    = "my-ip"
+								htpasswd = {
+									users = [{
+										username = "my-user",
+										password = "` + htpasswdValidPass + `"
+									},
+									{
+										username = "my-user3",
+										password = "` + htpasswdValidPass2 + `"
+									}]
+								}
+							}
+						`)
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(addedUsernames).To(HaveLen(addsSoFar))
+						// This apply must send no delete at all: the only candidate is the
+						// user the server already lost, and it has no id to delete by.
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(serverUsers).To(HaveLen(2))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							"my-user,my-user3"))
+
+						// Putting that user back in the configuration creates it again:
+						Terraform.Source(`
+							resource "rhcs_identity_provider" "my_idp" {
+								cluster = "123"
+								name    = "my-ip"
+								htpasswd = {
+									users = [{
+										username = "my-user",
+										password = "` + htpasswdValidPass + `"
+									},
+									{
+										username = "my-user3",
+										password = "` + htpasswdValidPass2 + `"
+									},
+									{
+										username = "my-user4",
+										password = "` + htpasswdValidPass2 + `"
+									}]
+								}
+							}
+						`)
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(addedUsernames[addsSoFar:]).To(ConsistOf("my-user4"))
+						Expect(serverUsers).To(HaveLen(3))
+						Expect(serverUsers).To(HaveKey("my-user4"))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							"my-user,my-user3,my-user4"))
+
+						// Lose that user on the server again, but keep it in the
+						// configuration, and change another user so that the update runs.
+						// The planned user is still in state yet has no server id, so it has
+						// to be created, not patched with an empty id:
+						delete(serverUsers, "my-user4")
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar := len(patchedIDs)
+						Terraform.Source(`
+							resource "rhcs_identity_provider" "my_idp" {
+								cluster = "123"
+								name    = "my-ip"
+								htpasswd = {
+									users = [{
+										username = "my-user",
+										password = "` + htpasswdValidPass2 + `"
+									},
+									{
+										username = "my-user3",
+										password = "` + htpasswdValidPass2 + `"
+									},
+									{
+										username = "my-user4",
+										password = "` + htpasswdValidPass2 + `"
+									}]
+								}
+							}
+						`)
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(addedUsernames[addsSoFar:]).To(ConsistOf("my-user4"))
+						Expect(addedPasswords).To(HaveKeyWithValue("my-user4", htpasswdValidPass2))
+						Expect(patchedIDs[patchesSoFar:]).To(ConsistOf(serverUsers["my-user"]))
+						Expect(serverUsers).To(HaveLen(3))
+
+						// One apply that both changes the password of a user already in state
+						// and adds a new one. The changed user is patched by its server id and
+						// the new user is created; nothing else is touched:
+						myUserID := serverUsers["my-user"]
+						Expect(myUserID).ToNot(BeEmpty())
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						postAttemptsSoFar := addsSeen
+						Terraform.Source(`
+							resource "rhcs_identity_provider" "my_idp" {
+								cluster = "123"
+								name    = "my-ip"
+								htpasswd = {
+									users = [{
+										username = "my-user",
+										password = "` + htpasswdValidPass + `"
+									},
+									{
+										username = "my-user3",
+										password = "` + htpasswdValidPass2 + `"
+									},
+									{
+										username = "my-user4",
+										password = "` + htpasswdValidPass2 + `"
+									},
+									{
+										username = "my-user5",
+										password = "` + htpasswdValidPass2 + `"
+									}]
+								}
+							}
+						`)
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+
+						// Exactly one patch, for the changed user, carrying the new value in
+						// the `password` field:
+						Expect(patchedIDs[patchesSoFar:]).To(ConsistOf(myUserID))
+						Expect(patchedPasswords).To(HaveKeyWithValue(myUserID, htpasswdValidPass))
+						// Exactly one add, for the new user, with its username and password.
+						// addsSeen counts every POST that reached the collection, so a
+						// rejected attempt would show up here too:
+						Expect(addsSeen - postAttemptsSoFar).To(Equal(1))
+						Expect(addedUsernames[addsSoFar:]).To(ConsistOf("my-user5"))
+						Expect(addedPasswords).To(HaveKeyWithValue("my-user5", htpasswdValidPass2))
+						// No delete, and no PATCH or DELETE against the collection path, which
+						// is what an empty user id resolves to. A POST add legitimately targets
+						// that same collection path, so the add above is the only request there:
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(4))
+						Expect(serverUsers).To(HaveKey("my-user5"))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							"my-user,my-user3,my-user4,my-user5"))
+						Expect(resource).To(MatchJQ(
+							`.attributes.htpasswd.users[] | select(.username == "my-user") .password`,
+							htpasswdValidPass))
+						Expect(resource).To(MatchJQ(
+							`.attributes.htpasswd.users[] | select(.username == "my-user5") .password`,
+							htpasswdValidPass2))
+
+						// Applying the very same configuration again must not touch the server:
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						postAttemptsSoFar = addsSeen
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(addsSeen).To(Equal(postAttemptsSoFar))
+						Expect(addedUsernames).To(HaveLen(addsSoFar))
+						Expect(patchedIDs).To(HaveLen(patchesSoFar))
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(4))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							"my-user,my-user3,my-user4,my-user5"))
+						Expect(resource).To(MatchJQ(
+							`.attributes.htpasswd.users[] | select(.username == "my-user") .password`,
+							htpasswdValidPass))
+
+						// The rounds below have to name the user the server accepted before
+						// a failure, which is only known at run time, so their configuration
+						// is rendered instead of written out.
+						baseUsers := [][2]string{
+							{"my-user", htpasswdValidPass},
+							{"my-user3", htpasswdValidPass2},
+							{"my-user4", htpasswdValidPass2},
+							{"my-user5", htpasswdValidPass2},
+						}
+						htpasswdConfig := func(users ...[2]string) string {
+							blocks := []string{}
+							for _, user := range users {
+								blocks = append(blocks, fmt.Sprintf(
+									"{ username = %q, password = %q }", user[0], user[1]))
+							}
+							return `
+								resource "rhcs_identity_provider" "my_idp" {
+									cluster = "123"
+									name    = "my-ip"
+									htpasswd = {
+										users = [` + strings.Join(blocks, ",\n") + `]
+									}
+								}
+							`
+						}
+						withExtraUsers := func(extra ...[2]string) [][2]string {
+							users := append([][2]string{}, baseUsers...)
+							return append(users, extra...)
+						}
+						expectedUsernames := func(extra ...string) string {
+							names := []string{}
+							for _, user := range baseUsers {
+								names = append(names, user[0])
+							}
+							names = append(names, extra...)
+							sort.Strings(names)
+							return strings.Join(names, ",")
+						}
+						passwordOfJQ := func(username string) string {
+							return fmt.Sprintf(
+								`.attributes.htpasswd.users[] | select(.username == %q) .password`,
+								username)
+						}
+
+						// Fail another update partway, this time while adding two brand new
+						// users, so that one of them is created and the other is not:
+						failSecondAdd = true
+						addsSeen = 0
+						addedBeforeFailure = ""
+						Terraform.Source(htpasswdConfig(withExtraUsers(
+							[2]string{"my-user6", htpasswdValidPass2},
+							[2]string{"my-user7", htpasswdValidPass2})...))
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).ToNot(BeZero())
+						Expect(addedBeforeFailure).ToNot(BeEmpty())
+						createdUser := addedBeforeFailure
+						createdUserID := serverUsers[createdUser]
+						Expect(createdUserID).ToNot(BeEmpty())
+						// State follows the server: the created user is in it, the user the
+						// failure stopped is not:
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							expectedUsernames(createdUser)))
+
+						// Dropping the created user from the configuration now deletes it by
+						// its server id. Without the refresh the state never learned about
+						// that user, so nothing deleted it and it stayed on the cluster:
+						failSecondAdd = false
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						Terraform.Source(htpasswdConfig(baseUsers...))
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(deletedIDs[deletesSoFar:]).To(ConsistOf(createdUserID))
+						Expect(addedUsernames).To(HaveLen(addsSoFar))
+						Expect(patchedIDs).To(HaveLen(patchesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(4))
+						Expect(serverUsers).ToNot(HaveKey(createdUser))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							expectedUsernames()))
+
+						// Fail an update partway again, then change the password of the user
+						// it created. The refresh recorded that user with the password it was
+						// created with, so the change is a single patch by its server id:
+						failSecondAdd = true
+						addsSeen = 0
+						addedBeforeFailure = ""
+						Terraform.Source(htpasswdConfig(withExtraUsers(
+							[2]string{"my-user8", htpasswdValidPass2},
+							[2]string{"my-user9", htpasswdValidPass2})...))
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).ToNot(BeZero())
+						Expect(addedBeforeFailure).ToNot(BeEmpty())
+						createdUser = addedBeforeFailure
+						createdUserID = serverUsers[createdUser]
+						Expect(createdUserID).ToNot(BeEmpty())
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							expectedUsernames(createdUser)))
+						Expect(resource).To(MatchJQ(passwordOfJQ(createdUser), htpasswdValidPass2))
+
+						failSecondAdd = false
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						postAttemptsSoFar = addsSeen
+						Terraform.Source(htpasswdConfig(withExtraUsers(
+							[2]string{createdUser, htpasswdValidPass})...))
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						// Exactly one patch, for the created user, carrying the new password:
+						Expect(patchedIDs[patchesSoFar:]).To(ConsistOf(createdUserID))
+						Expect(patchedPasswords).To(HaveKeyWithValue(createdUserID, htpasswdValidPass))
+						Expect(addsSeen).To(Equal(postAttemptsSoFar))
+						Expect(addedUsernames).To(HaveLen(addsSoFar))
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(5))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(passwordOfJQ(createdUser), htpasswdValidPass))
+
+						// Re-applying that reconciled configuration touches nothing:
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						postAttemptsSoFar = addsSeen
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(addsSeen).To(Equal(postAttemptsSoFar))
+						Expect(addedUsernames).To(HaveLen(addsSoFar))
+						Expect(patchedIDs).To(HaveLen(patchesSoFar))
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(5))
+
+						// Last, a partial failure whose refresh cannot read the user list.
+						// The provider has nothing trustworthy to save, so it falls back to
+						// the prior state:
+						failSecondAdd = true
+						failListAfterConflict = true
+						addsSeen = 0
+						addedBeforeFailure = ""
+						Terraform.Source(htpasswdConfig(withExtraUsers(
+							[2]string{createdUser, htpasswdValidPass},
+							[2]string{"my-user10", htpasswdValidPass2},
+							[2]string{"my-user11", htpasswdValidPass2})...))
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).ToNot(BeZero())
+						Expect(addedBeforeFailure).ToNot(BeEmpty())
+						Expect(failUserList).To(BeTrue())
+						orphanedUser := addedBeforeFailure
+						orphanedUserID := serverUsers[orphanedUser]
+						Expect(orphanedUserID).ToNot(BeEmpty())
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							expectedUsernames(createdUser)))
+						Expect(emptyIDRequests).To(BeEmpty())
+
+						// With the user list readable again the next apply still converges:
+						// the user created before the failure is on the server but not in
+						// state, so it is patched to its planned password, and the remaining
+						// user is created:
+						failUserList = false
+						failListAfterConflict = false
+						failSecondAdd = false
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(patchedIDs[patchesSoFar:]).To(ConsistOf(orphanedUserID))
+						Expect(patchedPasswords).To(HaveKeyWithValue(orphanedUserID, htpasswdValidPass2))
+						Expect(addedUsernames[addsSoFar:]).To(HaveLen(1))
+						Expect(addedUsernames[addsSoFar:]).ToNot(ContainElement(orphanedUser))
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(7))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							expectedUsernames(createdUser, "my-user10", "my-user11")))
+
+						// Convergence: one apply both changes the password of a user that
+						// is already in state and adds a brand new user. The patch lands
+						// and the add is rejected, so the state has to record the patched
+						// user with its NEW password. Recording the prior password instead
+						// would make every retry patch that user again, and with the add
+						// still failing the apply would never converge.
+						usernamesOf := func(users [][2]string) string {
+							names := []string{}
+							for _, user := range users {
+								names = append(names, user[0])
+							}
+							sort.Strings(names)
+							return strings.Join(names, ",")
+						}
+						patchedUser := "my-user"
+						patchedUserID := serverUsers[patchedUser]
+						Expect(patchedUserID).ToNot(BeEmpty())
+						rejectedUser := "my-user12"
+						// The changed user is listed right before the new one: the
+						// provider walks the planned users in Go map order, which starts
+						// at a random point in the order the map was built, so listing it
+						// there makes the patch the first of the two in most applies.
+						convergeUsers := [][2]string{
+							{"my-user3", htpasswdValidPass2},
+							{"my-user4", htpasswdValidPass2},
+							{"my-user5", htpasswdValidPass2},
+							{createdUser, htpasswdValidPass},
+							{"my-user10", htpasswdValidPass2},
+							{"my-user11", htpasswdValidPass2},
+							{patchedUser, htpasswdValidPass2},
+							{rejectedUser, htpasswdValidPass2},
+						}
+						failAdds = true
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						Terraform.Source(htpasswdConfig(convergeUsers...))
+						// An apply in which the rejected add comes first reaches the
+						// server with nothing and leaves the state untouched, so it can
+						// simply be repeated until the patch is the operation that lands
+						// before the failure. One apply is almost always enough; the
+						// bound only keeps the spec from looping forever.
+						for attempt := 0; attempt < 40 && len(patchedIDs) == patchesSoFar; attempt++ {
+							runOutput = Terraform.Apply()
+							Expect(runOutput.ExitCode).ToNot(BeZero())
+						}
+						// The patch landed, the add did not, and nothing was created:
+						Expect(patchedIDs[patchesSoFar:]).To(ConsistOf(patchedUserID))
+						Expect(patchedPasswords).To(HaveKeyWithValue(patchedUserID, htpasswdValidPass2))
+						Expect(addedUsernames).To(HaveLen(addsSoFar))
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(7))
+						Expect(serverUsers).ToNot(HaveKey(rejectedUser))
+						// State records the patched user with the new password, and leaves
+						// out the user that was never created:
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							expectedUsernames(createdUser, "my-user10", "my-user11")))
+						Expect(resource).To(MatchJQ(passwordOfJQ(patchedUser), htpasswdValidPass2))
+
+						// The retry has one operation left: the add. The patched user is
+						// not touched again, so the apply converges:
+						failAdds = false
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						postAttemptsSoFar = addsSeen
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(patchedIDs).To(HaveLen(patchesSoFar))
+						Expect(addsSeen - postAttemptsSoFar).To(Equal(1))
+						Expect(addedUsernames[addsSoFar:]).To(ConsistOf(rejectedUser))
+						Expect(addedPasswords).To(HaveKeyWithValue(rejectedUser, htpasswdValidPass2))
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(8))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							usernamesOf(convergeUsers)))
+						Expect(resource).To(MatchJQ(passwordOfJQ(patchedUser), htpasswdValidPass2))
+						Expect(resource).To(MatchJQ(passwordOfJQ(rejectedUser), htpasswdValidPass2))
+
+						// And the apply after it is a no-op:
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						postAttemptsSoFar = addsSeen
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(addsSeen).To(Equal(postAttemptsSoFar))
+						Expect(addedUsernames).To(HaveLen(addsSoFar))
+						Expect(patchedIDs).To(HaveLen(patchesSoFar))
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(8))
+
+						// A user created out of band is on the server but was never in
+						// state. When the update fails before patching it, its password on
+						// the server is unknown, so the refresh must leave it out of state
+						// rather than claim the planned password for it. Recording the plan
+						// instead would make every later plan see no difference and the
+						// out-of-band password would never be corrected:
+						outOfBandUser := "my-user13"
+						outOfBandUserID := addUser(outOfBandUser)
+						failPatches = true
+						addsSoFar = len(addedUsernames)
+						deletesSoFar = len(deletedIDs)
+						patchesSoFar = len(patchedIDs)
+						postAttemptsSoFar = addsSeen
+						Terraform.Source(htpasswdConfig(append(
+							append([][2]string{}, convergeUsers...),
+							[2]string{outOfBandUser, htpasswdValidPass})...))
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).ToNot(BeZero())
+						// The out-of-band user is the only user the plan changes, so it is
+						// the only patch the update attempts, and it is rejected:
+						Expect(rejectedPatchIDs).To(ConsistOf(outOfBandUserID))
+						Expect(patchedIDs).To(HaveLen(patchesSoFar))
+						Expect(addsSeen).To(Equal(postAttemptsSoFar))
+						Expect(addedUsernames).To(HaveLen(addsSoFar))
+						Expect(deletedIDs).To(HaveLen(deletesSoFar))
+						Expect(emptyIDRequests).To(BeEmpty())
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(
+							`[.attributes.htpasswd.users[].username] | sort | join(",")`,
+							usernamesOf(convergeUsers)))
+
+						// Because it stayed out of state, the next apply still patches it to
+						// the planned password instead of silently accepting the drift:
+						failPatches = false
+						patchesSoFar = len(patchedIDs)
+						runOutput = Terraform.Apply()
+						Expect(runOutput.ExitCode).To(BeZero())
+						Expect(patchedIDs[patchesSoFar:]).To(ConsistOf(outOfBandUserID))
+						Expect(patchedPasswords).To(HaveKeyWithValue(outOfBandUserID, htpasswdValidPass))
+						Expect(emptyIDRequests).To(BeEmpty())
+						Expect(serverUsers).To(HaveLen(9))
+						resource = Terraform.Resource("rhcs_identity_provider", "my_idp")
+						Expect(resource).To(MatchJQ(passwordOfJQ(outOfBandUser), htpasswdValidPass))
+
+						Expect(decodeErrors).To(BeEmpty())
 					})
 				})
 

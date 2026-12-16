@@ -641,7 +641,20 @@ func (r *IdentityProviderResource) Update(ctx context.Context, request resource.
 	resource := r.collection.Cluster(state.Cluster.ValueString()).IdentityProviders().
 		IdentityProvider(state.ID.ValueString())
 
-	UpdateHTPasswd(ctx, resource, state, plan, response)
+	processedUsers := UpdateHTPasswd(ctx, resource, state, plan, response)
+	if response.Diagnostics.HasError() {
+		// The update failed, possibly after applying only some of the planned users.
+		// Save the users the server actually holds, with the planned password for the
+		// users whose operation completed, so that a later apply reconciles the
+		// difference instead of trusting a plan that was never fully applied or a
+		// prior state that no longer describes the cluster. If the server's user list
+		// cannot be read, the prior state is kept unchanged.
+		if refreshHTPasswdUsersOnFailure(ctx, resource, state, plan, processedUsers) {
+			diags = response.State.Set(ctx, state)
+			response.Diagnostics.Append(diags...)
+		}
+		return
+	}
 
 	diags = response.State.Set(ctx, plan)
 	response.Diagnostics.Append(diags...)

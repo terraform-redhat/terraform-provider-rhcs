@@ -45,7 +45,8 @@ ADDLICENSE_VERSION ?= v1.2.0
 # v1.1.4 bundles golang.org/x/tools v0.29.0, whose SSA builder panics during
 # the source scan on the Go 1.27.4 builder ("unexpected expr: *ast.KeyValueExpr"
 # in go/ssa/builder.go), so no scan result is produced at all. v1.10.0 bundles
-# golang.org/x/tools v0.53.0 and completes both scans on that builder. Scanner
+# golang.org/x/tools v0.53.0 and completes both scans, verified again on the
+# Go 1.27.5 builder this repo now pins. Scanner
 # version only: scan coverage, the ignore policy and the vulnerability database
 # are unchanged.
 GOVULNCHECK_VERSION ?= v1.10.0

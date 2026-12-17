@@ -1332,6 +1332,118 @@ var _ = Describe("rhcs_cluster_rosa_classic - create", func() {
 				}
 			})
 
+			// The two specs below are a matched pair that differ only in the value of
+			// wait_for_create_complete. The provider's inline readiness waiter
+			// (common.DefaultClusterWait) always begins by reading the cluster, and in a single
+			// create apply nothing else reads it, so the number of GETs on the cluster path tells
+			// the two behaviors apart without depending on how far a cluster has progressed or on
+			// how long anything took. The false case is the regression guard for the Day 1
+			// no-waiter behavior that tests/e2e exercises end to end in [id:74748]; the true case
+			// is its control, and shows the count does detect a waiter that runs.
+			Context("wait_for_create_complete", func() {
+				const clusterPath = "/api/clusters_mgmt/v1/clusters/123"
+				const stsPatch = `{
+					  "op": "add",
+					  "path": "/aws",
+					  "value": {
+						  "ec2_metadata_http_tokens": "optional",
+						  "sts" : {
+							  "oidc_endpoint_url": "https://127.0.0.1",
+							  "thumbprint": "111111",
+							  "role_arn": "",
+							  "support_role_arn": "",
+							  "instance_iam_roles" : {
+								"master_role_arn" : "",
+								"worker_role_arn" : ""
+							  },
+							  "operator_role_prefix" : "test"
+						  }
+					  }
+					}`
+				clusterPatch := func(state string) string {
+					return fmt.Sprintf(`[%s,{"op": "replace", "path": "/state", "value": %q}]`,
+						stsPatch, state)
+				}
+				// clusterGets counts the reads sent to the cluster itself. Sub-resource paths
+				// such as .../delete_protection are deliberately not counted.
+				clusterGets := func() int {
+					count := 0
+					for _, req := range TestServer.ReceivedRequests() {
+						if req.Method == http.MethodGet && req.URL.Path == clusterPath {
+							count++
+						}
+					}
+					return count
+				}
+				clusterConfig := func(waitForCreateComplete bool) string {
+					return fmt.Sprintf(`
+		  resource "rhcs_cluster_rosa_classic" "my_cluster" {
+		    name           = "my-cluster"
+		    cloud_region   = "us-west-1"
+			aws_account_id = "123456789012"
+			sts = {
+				operator_role_prefix = "test"
+				role_arn = "",
+				support_role_arn = "",
+				instance_iam_roles = {
+					master_role_arn = "",
+					worker_role_arn = "",
+				}
+			}
+			wait_for_create_complete = %t
+		  }
+		`, waitForCreateComplete)
+				}
+
+				It("does not poll for cluster readiness when wait_for_create_complete is false", func() {
+					// No handler is registered for the cluster path on purpose: the mock server
+					// rejects unhandled requests, so a readiness read would already fail the spec
+					// before the explicit count below is evaluated.
+					TestServer.AppendHandlers(
+						CombineHandlers(
+							VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/versions"),
+							RespondWithJSON(http.StatusOK, versionListPage1),
+						),
+						CombineHandlers(
+							VerifyRequest(http.MethodPost, "/api/clusters_mgmt/v1/clusters"),
+							RespondWithPatchedJSON(http.StatusCreated, template, clusterPatch("installing")),
+						),
+					)
+
+					Terraform.Source(clusterConfig(false))
+					runOutput := Terraform.Apply()
+					Expect(runOutput.ExitCode).To(BeZero())
+					resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+					Expect(resource).To(MatchJQ(".attributes.id", "123"))
+					Expect(resource).To(MatchJQ(".attributes.state", "installing"))
+					Expect(clusterGets()).To(BeZero())
+				})
+
+				It("polls for cluster readiness when wait_for_create_complete is true", func() {
+					TestServer.AppendHandlers(
+						CombineHandlers(
+							VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/versions"),
+							RespondWithJSON(http.StatusOK, versionListPage1),
+						),
+						CombineHandlers(
+							VerifyRequest(http.MethodPost, "/api/clusters_mgmt/v1/clusters"),
+							RespondWithPatchedJSON(http.StatusCreated, template, clusterPatch("installing")),
+						),
+						CombineHandlers(
+							VerifyRequest(http.MethodGet, clusterPath),
+							RespondWithPatchedJSON(http.StatusOK, template, clusterPatch("ready")),
+						),
+					)
+
+					Terraform.Source(clusterConfig(true))
+					runOutput := Terraform.Apply()
+					Expect(runOutput.ExitCode).To(BeZero())
+					resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+					Expect(resource).To(MatchJQ(".attributes.state", "ready"))
+					Expect(clusterGets()).To(Equal(1))
+				})
+			})
+
 			Context("wait_for_urls", func() {
 				const clusterPath = "/api/clusters_mgmt/v1/clusters/123"
 				const stsPatch = `{

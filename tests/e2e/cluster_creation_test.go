@@ -4,6 +4,7 @@
 package e2e
 
 import (
+	"fmt"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -15,6 +16,7 @@ import (
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/config"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/constants"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/exec"
+	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/helper"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/openshift"
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/profilehandler"
 )
@@ -149,21 +151,50 @@ var _ = Describe("Create cluster", func() {
 			_, err = clusterService.Apply(clusterArgs)
 			Expect(err).ToNot(HaveOccurred())
 
-			By("Verify cluster configuration")
+			By("Verify the cluster was created")
 			clusterOut, err := clusterService.Output()
 			Expect(err).ToNot(HaveOccurred())
-			clusterID := clusterOut.ClusterID
-			clusterResp, err := cms.RetrieveClusterDetail(cms.RHCSConnection, clusterID)
+			Expect(clusterOut.ClusterID).ToNot(BeEmpty())
+			// Only the cluster's existence is checked. Its lifecycle state is deliberately not
+			// asserted: it depends on how far OCM happened to progress, so it is not a stable
+			// signal and does not establish whether a waiter ran.
+			_, err = cms.RetrieveClusterDetail(cms.RHCSConnection, clusterOut.ClusterID)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(clusterResp.Body().State()). // we did not wait for the cluster to be ready
-								To(
-					BeElementOf(
-						[]v1.ClusterState{
-							v1.ClusterStateInstalling,
-							v1.ClusterStateWaiting,
-							v1.ClusterStateValidating,
-						}),
-				)
+
+			// With wait_for_cluster = false the manifests set count = 0 on rhcs_cluster_wait, so
+			// that resource must be absent from the Terraform state. That the cluster resource
+			// itself skips the provider's inline readiness waiter is asserted deterministically
+			// by the subsystem specs in subsystem/classic/cluster_resource_rosa_create_test.go
+			// and subsystem/hcp/cluster_resource_test.go, which count the readiness requests
+			// reaching the mocked OCM API. The attribute values read below record the applied
+			// configuration; on their own they are not evidence that the waiter was skipped.
+			By("Verify the cluster resource recorded the disabled waiter configuration")
+			clusterResourceType, clusterResourceName := "rhcs_cluster_rosa_classic", "rosa_sts_cluster"
+			if profileHandler.Profile().IsHCP() {
+				clusterResourceType, clusterResourceName = "rhcs_cluster_rosa_hcp", "rosa_hcp_cluster"
+			}
+			// Reading the cluster resource first is a control: it proves the state file exists,
+			// parses, and holds resources, so the waiter lookup below can only fail because the
+			// waiter resource is absent - not because the state could not be read.
+			clusterResource, err := clusterService.GetStateResource(clusterResourceType, clusterResourceName)
+			Expect(err).ToNot(HaveOccurred())
+			// DigObject rather than DigBool: DigBool reports false for a missing attribute, which
+			// would make these assertions pass even if the attribute were renamed or removed.
+			Expect(helper.DigObject(clusterResource, "instances", 0, "attributes",
+				"wait_for_create_complete")).To(BeFalse())
+			if profileHandler.Profile().IsHCP() {
+				Expect(helper.DigObject(clusterResource, "instances", 0, "attributes",
+					"wait_for_std_compute_nodes_complete")).To(BeFalse())
+			}
+
+			By("Verify the standalone cluster waiter resource was not created")
+			waiterResourceType, waiterResourceName := "rhcs_cluster_wait", "rosa_cluster"
+			_, waiterStateErr := clusterService.GetStateResource(waiterResourceType, waiterResourceName)
+			Expect(waiterStateErr).To(HaveOccurred())
+			// Match the specific "not found" message: a missing or unparsable state file reports a
+			// different error, and must not be mistaken for the waiter being absent.
+			Expect(waiterStateErr.Error()).To(ContainSubstring(fmt.Sprintf(
+				"no resource named %s of type %s is found", waiterResourceName, waiterResourceType)))
 		})
 
 	It("HCP Cluster can be destroyed without waiting - [id:72500]", ci.Day3, ci.High,

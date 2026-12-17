@@ -19,6 +19,8 @@ limitations under the License.
 package providerdata
 
 import (
+	"net/http"
+
 	sdk "github.com/openshift-online/ocm-sdk-go"
 	seaplane "github.com/openshift-online/rosa-seaplane-api/clientset"
 )
@@ -33,6 +35,14 @@ type ProviderSharedData struct {
 	// SeaplaneClient is the Platform API clientset. Nil when seaplane_url
 	// is not set in the provider configuration.
 	SeaplaneClient *seaplane.Clientset
+
+	// SeaplaneURL is the Platform API base URL from seaplane_url.
+	SeaplaneURL string
+
+	// SeaplaneHTTPClient signs requests to Platform API endpoints that the
+	// generated clientset does not cover (for example the per-cluster
+	// image_mirrors endpoints). Nil when seaplane_url is not set.
+	SeaplaneHTTPClient *http.Client
 
 	// SeaplaneAccountID is the AWS account ID used to namespace Platform API
 	// calls (e.g. Clusters(accountID)).

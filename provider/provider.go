@@ -20,8 +20,10 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"net/http"
 	"os"
 	"regexp"
+	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -32,6 +34,7 @@ import (
 	sdk "github.com/openshift-online/ocm-sdk-go"
 	seaplane "github.com/openshift-online/rosa-seaplane-api/clientset"
 	seaplanerest "github.com/openshift-online/rosa-seaplane-api/clientset/rest"
+	seaplanetransport "github.com/openshift-online/rosa-seaplane-api/clientset/transport"
 
 	"github.com/terraform-redhat/terraform-provider-rhcs/build"
 	"github.com/terraform-redhat/terraform-provider-rhcs/logging"
@@ -71,6 +74,10 @@ import (
 	"github.com/terraform-redhat/terraform-provider-rhcs/provider/tuningconfigs"
 	"github.com/terraform-redhat/terraform-provider-rhcs/provider/versions"
 )
+
+// seaplaneHTTPTimeout bounds bespoke Platform API calls that the generated
+// clientset does not cover.
+const seaplaneHTTPTimeout = 90 * time.Second
 
 // Provider is the implementation of the Provider.
 type Provider struct{}
@@ -319,6 +326,15 @@ func (p *Provider) Configure(ctx context.Context, req tfprovider.ConfigureReques
 		shared.SeaplaneClient = seaplaneClient
 		shared.SeaplaneAccountID = accountID
 		shared.SeaplaneCallerARN = callerARN
+		shared.SeaplaneURL = seaplaneURL
+		// The generated clientset only covers the Kubernetes-style
+		// seaplane.io/v1alpha1 resources. Bespoke /api/v0 endpoints (such as
+		// image_mirrors) reuse the same SigV4 transport through a plain HTTP
+		// client.
+		shared.SeaplaneHTTPClient = &http.Client{
+			Transport: seaplanetransport.New(nil, awsCfg, region, accountID, callerARN),
+			Timeout:   seaplaneHTTPTimeout,
+		}
 	}
 
 	resp.DataSourceData = shared
@@ -347,6 +363,7 @@ func (p *Provider) Resources(ctx context.Context) []func() resource.Resource {
 		seaplaneProvider.NewNodePool,
 		seaplaneProvider.NewOidcConfig,
 		seaplaneProvider.NewDNSDomain,
+		seaplaneProvider.NewImageMirror,
 		nodepool.New,
 		hcpingress.New,
 		tuningconfigs.New,
@@ -376,6 +393,7 @@ func (p *Provider) DataSources(ctx context.Context) []func() datasource.DataSour
 		trusted_ip_addresses.New,
 		imagemirror.NewDataSource,
 		logforwarder.NewDataSource,
+		seaplaneProvider.NewImageMirrors,
 	}
 }
 

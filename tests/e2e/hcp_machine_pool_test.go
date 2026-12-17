@@ -1121,7 +1121,12 @@ var _ = Describe("HCP MachinePool", ci.Day2, ci.FeatureMachinepool, func() {
 			}
 
 			By("Try to create a nodepool with version < CP version-2")
-			throttleVersion := fmt.Sprintf("%v.%v.0", currentSemVer.Major(), currentSemVer.Minor()-2)
+			// The throttle carries the lowest possible pre-release identifier ("-0") so that
+			// pre-releases of the CP-2 minor (for example 4.21.0-ec.N or 4.21.0-rc.N on the
+			// candidate channel), which sort below 4.21.0 in semver, are excluded as well.
+			// They are exactly CP-2 and therefore accepted by OCM, so selecting one would
+			// prevent the expected error.
+			throttleVersion := fmt.Sprintf("%v.%v.0-0", currentSemVer.Major(), currentSemVer.Minor()-2)
 			versions = cms.GetHcpLowerVersions(cms.RHCSConnection, throttleVersion, channelGroup)
 			versions = cms.SortVersions(versions)
 			if len(versions) > 0 {

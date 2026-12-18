@@ -149,6 +149,19 @@
       "enabled": false
     },
     {
+      "description": "Keep the ubi10/go-toolset builder images on the Go 1.27.5 tag family. The image also publishes RHEL-stream tags (10.x-<build>) and bare build-timestamp tags that sort above 1.27.5-<build>, so an unconstrained update can move the CI and product builders to a Go patch level other than the go directive in go.mod. Rebuilds of 1.27.5 stay allowed; update this regex together with the Go toolchain.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "registry.access.redhat.com/ubi10/go-toolset"
+      ],
+      "allowedVersions": "/^1\\.27\\.5(-|$)/"
+    },
+    {
       "description": "CI client Dockerfile (UBI base, Terraform)",
       "matchManagers": [
         "dockerfile"

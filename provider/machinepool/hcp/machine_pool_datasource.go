@@ -28,6 +28,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-log/tflog"
 	sdk "github.com/openshift-online/ocm-sdk-go"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 
@@ -210,7 +211,12 @@ func (r *HcpMachinePoolDatasource) Read(ctx context.Context, req datasource.Read
 		state.AWSNodePool.Tags = types.MapValueMust(types.StringType, map[string]attr.Value{})
 	}
 
-	notFound, diags := readState(ctx, state, r.collection)
+	notFound, diags, clusterNotFoundErr := readState(ctx, state, r.collection)
+	if clusterNotFoundErr != nil {
+		tflog.Warn(ctx, fmt.Sprintf("cluster (%s) of machine pool (%s) not found: %v",
+			state.Cluster.ValueString(), state.ID.ValueString(), clusterNotFoundErr,
+		))
+	}
 	if notFound {
 		diags.AddError(
 			"Failed to find machine pool",

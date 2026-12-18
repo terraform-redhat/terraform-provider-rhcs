@@ -839,6 +839,144 @@ var _ = Describe("rhcs_cluster_seaplane", func() {
 		})
 	})
 
+	Context("Zero-egress property", func() {
+		var seaplaneServer *Server
+
+		// clusterWithZeroEgress is the Platform API representation of a cluster
+		// created with the zero_egress property set.
+		clusterWithZeroEgress := `{
+			"metadata": {
+				"uid": "test-cluster-id",
+				"name": "my-cluster",
+				"creationTimestamp": "2024-01-01T00:00:00Z"
+			},
+			"spec": {
+				"properties": {
+					"zero_egress": "true"
+				},
+				"hostedCluster": {
+					"platform": {
+						"type": "AWS",
+						"aws": {
+							"region": "us-east-1",
+							"cloudProviderConfig": {
+								"vpc": "vpc-0def456",
+								"zone": "us-east-1a",
+								"subnet": {
+									"id": "subnet-0abc123"
+								}
+							}
+						}
+					}
+				}
+			},
+			"status": {
+				"phase": "Ready",
+				"controlPlaneEndpoint": {
+					"host": "api.my-cluster.example.com",
+					"port": 6443
+				}
+			}
+		}`
+
+		header := http.Header{"Content-Type": []string{"application/json"}}
+
+		// clusterSource renders the cluster configuration with the given
+		// properties block (HCL, may be empty).
+		clusterSource := func(url, properties string) string {
+			return fmt.Sprintf(`
+				provider "rhcs" {
+					alias          = "sp"
+					seaplane_url = "%s"
+					aws_account_id = "123456789012"
+					aws_region     = "us-east-1"
+				}
+
+				resource "rhcs_cluster_seaplane" "test" {
+					provider              = rhcs.sp
+				name                  = "my-cluster"
+				operator_roles_prefix = "my-cluster"
+				aws = {
+					aws_subnet_ids     = ["subnet-0abc123"]
+					vpc_id             = "vpc-0def456"
+					availability_zones = ["us-east-1a"]
+				}
+				%s
+			}
+		`, url, properties)
+		}
+
+		BeforeEach(func() {
+			seaplaneServer = NewServer()
+		})
+
+		AfterEach(func() {
+			seaplaneServer.Close()
+		})
+
+		It("sends zero_egress as spec.properties on create", func() {
+			seaplaneServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodPost, "/api/v0/clusters"),
+					verifyJQ(`.spec.properties.zero_egress`, "true"),
+					RespondWith(http.StatusCreated, clusterWithZeroEgress, header),
+				),
+			)
+
+			Terraform.Source(clusterSource(seaplaneServer.URL(), `
+					properties = {
+						zero_egress = "true"
+					}`))
+
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+		})
+
+		It("rejects a non-canonical zero_egress boolean at plan time", func() {
+			// The Seaplane API canonicalizes boolean values to "true"/"false" on
+			// write, so non-canonical spellings would reappear as a perpetual diff.
+			Terraform.Source(clusterSource(seaplaneServer.URL(), `
+					properties = {
+						zero_egress = "TRUE"
+					}`))
+
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("zero_egress")
+		})
+
+		It("rejects flipping zero_egress on an existing cluster at plan time", func() {
+			seaplaneServer.RouteToHandler(
+				http.MethodGet, "/api/v0/clusters/my-cluster",
+				RespondWith(http.StatusOK, clusterWithZeroEgress, header),
+			)
+			seaplaneServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodPost, "/api/v0/clusters"),
+					RespondWith(http.StatusCreated, clusterWithZeroEgress, header),
+				),
+			)
+
+			Terraform.Source(clusterSource(seaplaneServer.URL(), `
+					properties = {
+						zero_egress = "true"
+					}`))
+
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+
+			Terraform.Source(clusterSource(seaplaneServer.URL(), `
+					properties = {
+						zero_egress = "false"
+					}`))
+
+			runOutput = Terraform.Apply()
+			Expect(runOutput.ExitCode).ToNot(BeZero())
+			runOutput.VerifyErrorContainsSubstring("immutable")
+		})
+
+	})
+
 	Context("Cluster capabilities", func() {
 		var seaplaneServer *Server
 

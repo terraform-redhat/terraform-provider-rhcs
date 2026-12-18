@@ -117,9 +117,14 @@ func WaitForUpgradePolicyToState(connection *client.Connection, clusterID string
 		return fmt.Errorf(">>> Error happened when retrieve policy detail: %s", resp.Error())
 	}
 	scheduleType := resp.Body().ScheduleType()
+	lastState := ""
 
 	for time.Now().Before(startTime.Add(time.Duration(timeout) * time.Minute)) {
 		stateResp, _ := cms.GetUpgradePolicyState(connection, clusterID, policyID)
+		// ROSAENG-77634: log policy state on each poll for CI triage.
+		lastState = string(stateResp.Body().Value())
+		Logger.Infof("Polled upgrade policy %s of cluster %s: state %q, status %d, elapsed %s (want %q)",
+			policyID, clusterID, lastState, stateResp.Status(), time.Since(startTime).Round(time.Second), state)
 
 		switch state {
 		case constants.Completed:
@@ -151,6 +156,8 @@ func WaitForUpgradePolicyToState(connection *client.Connection, clusterID string
 		time.Sleep(1 * time.Minute)
 
 	}
+	Logger.Infof("Timed out after %s waiting for upgrade policy %s of cluster %s to reach %q; last state %q",
+		time.Since(startTime).Round(time.Second), policyID, clusterID, state, lastState)
 	return fmt.Errorf("ERROR!Timeout after %d minutes to wait for the policy %s into status %s of cluster %s",
 		timeout, policyID, state, clusterID)
 
@@ -169,9 +176,14 @@ func WaitForControlPlaneUpgradePolicyToState(connection *client.Connection, clus
 		return fmt.Errorf(">>> Error happened when retrieve policy detail: %s", resp.Error())
 	}
 	scheduleType := resp.Body().ScheduleType()
+	lastState := ""
 
 	for time.Now().Before(startTime.Add(time.Duration(timeout) * time.Minute)) {
 		resp, _ := cms.RetrieveControlPlaneUpgradePolicy(connection, clusterID, policyID)
+		// ROSAENG-77634: log policy state on each poll for CI triage.
+		lastState = string(resp.Body().State().Value())
+		Logger.Infof("Polled control plane upgrade policy %s of cluster %s: state %q, status %d, elapsed %s (want %q)",
+			policyID, clusterID, lastState, resp.Status(), time.Since(startTime).Round(time.Second), state)
 
 		switch state {
 		case v1.UpgradePolicyStateValueCompleted:
@@ -203,6 +215,9 @@ func WaitForControlPlaneUpgradePolicyToState(connection *client.Connection, clus
 		time.Sleep(1 * time.Minute)
 
 	}
+	Logger.Infof(
+		"Timed out after %s waiting for control plane upgrade policy %s of cluster %s to reach %q; last state %q",
+		time.Since(startTime).Round(time.Second), policyID, clusterID, state, lastState)
 	return fmt.Errorf("ERROR!Timeout after %d minutes to wait for the policy %s into status %s of cluster %s",
 		timeout, policyID, state, clusterID)
 

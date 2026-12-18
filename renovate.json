@@ -149,7 +149,7 @@
       "enabled": false
     },
     {
-      "description": "Keep the ubi10/go-toolset builder images on the Go 1.27.5 tag family. The image also publishes RHEL-stream tags (10.x-<build>) and bare build-timestamp tags that sort above 1.27.5-<build>, so an unconstrained update can move the CI and product builders to a Go patch level other than the go directive in go.mod. Rebuilds of 1.27.5 stay allowed; update this regex together with the Go toolchain.",
+      "description": "Restrict ubi10/go-toolset updates to the image's Go-version build tags, the <major>.<minor>.<patch>-<build> shape that names the Go release the image carries (1.27.5-1797444008). The same builds are republished as UBI/RHEL alias tags (10.3-1797444008, 10.3), which name the RHEL stream and change the bundled Go release as that z-stream moves, and as bare build-timestamp tags (1797444045) that name nothing; both sort above the Go-version tags under the 'redhat' versioning Konflux MintMaker applies to registry.access.redhat.com/ubi*, so without this filter an update can change the Go release of the CI and product builders without the tag showing it. The filter fixes no Go version: 1.27.8-<build> and 1.28.0-<build> pass too, and the gomod rules here do not follow a Go minor bump, so review each proposal against go.mod and the whole 'CI container images and Go version bumps' checklist in CONTRIBUTING.md, which covers every go-toolset FROM line. The filter also promises no proposals: the Dockerfiles here carry the floating 1.27.5 tag, which it excludes as well, so under 'redhat' versioning the next proposal would pin them to a dated rebuild, while under Renovate's default 'docker' versioning that suffix change is not offered at all.",
       "matchManagers": [
         "dockerfile"
       ],
@@ -159,7 +159,7 @@
       "matchPackageNames": [
         "registry.access.redhat.com/ubi10/go-toolset"
       ],
-      "allowedVersions": "/^1\\.27\\.5(-|$)/"
+      "allowedVersions": "/^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+$/"
     },
     {
       "description": "CI client Dockerfile (UBI base, Terraform)",

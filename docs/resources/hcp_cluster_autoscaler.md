@@ -3,12 +3,37 @@
 page_title: "rhcs_hcp_cluster_autoscaler Resource - terraform-provider-rhcs"
 subcategory: ""
 description: |-
-  Cluster-wide autoscaling configuration. This resource is currently unavailable and using will result in error 'Autoscaler configuration is not available'
+  Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only, unless reset_on_destroy is set to true.
 ---
 
 # rhcs_hcp_cluster_autoscaler (Resource)
 
-Cluster-wide autoscaling configuration. This resource is currently unavailable and using will result in error 'Autoscaler configuration is not available'
+Cluster-wide autoscaling configuration. The cluster autoscaler is created with the ROSA HCP cluster; creating this resource updates the existing autoscaler, and deleting the resource removes it from the Terraform state only, unless `reset_on_destroy = true`.
+
+Omitted settings use the values returned by the API. Removing a setting from
+configuration retains its current value; it does not reset the setting to a
+default. Configure an explicit value to change it.
+
+Destroying this resource removes it from Terraform state only by default and
+leaves the cluster's autoscaler unchanged. Set `reset_on_destroy = true` and
+apply it before destroying to reset the autoscaler to its defaults instead.
+
+## Prerequisites
+
+The Phase-2 settings (`balancing_ignored_labels`, `scale_down`, `expanders`,
+`max_free_difference_ratio`, `kube_client_qps`, `kube_client_burst`) and the
+`reset_on_destroy` reset call require a ROSA HCP cluster on OpenShift 4.20 or
+newer with Clusters Service support for these settings. On an older cluster, or
+before Clusters Service ships the autoscaler reset API, the request fails with an
+API error instead of being rejected at plan time.
+
+`balancing_ignored_labels = []` clears the label list. `expanders` cannot be
+cleared, because the API requires one to three entries.
+
+This resource takes ownership of the cluster's autoscaler. Changes made outside
+Terraform (`rosa edit autoscaler`, or `rosa delete autoscaler`, which resets an
+HCP autoscaler to its defaults) appear as drift rather than an error, and a
+setting that is removed from configuration keeps its remote value.
 
 ## Example Usage
 
@@ -19,8 +44,23 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
   pod_priority_threshold  = -10
   max_node_provision_time = "15m"
 
+  balancing_ignored_labels  = ["topology.ebs.csi.aws.com/zone"]
+  expanders                 = ["Priority", "LeastWaste"]
+  max_free_difference_ratio = "0.1"
+  kube_client_qps           = 50
+  kube_client_burst         = 100
+
   resource_limits = {
     max_nodes_total = 5
+  }
+
+  scale_down = {
+    enabled               = true
+    unneeded_time         = "10m"
+    utilization_threshold = "0.5"
+    delay_after_add       = "10m"
+    delay_after_delete    = "5m"
+    delay_after_failure   = "10m"
   }
 }
 ```
@@ -34,10 +74,17 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
 
 ### Optional
 
+- `balancing_ignored_labels` (List of String) This option specifies labels that cluster autoscaler should ignore when considering node group similarity. For example, if you have nodes with 'topology.ebs.csi.aws.com/zone' label, you can add name of this label here to prevent cluster autoscaler from splitting nodes into different node groups based on its value.
+- `expanders` (List of String) Ordered list of expander strategies. Order is significant; cluster-autoscaler applies them in the order given. One to three entries, no duplicates. Allowed values are `Priority`, `LeastWaste` and `Random`; `Random` resolves all remaining ties and must be the last entry when combined. An empty list is rejected, so a configured list cannot be removed; removing the attribute retains the current value.
+- `kube_client_burst` (Number) Maximum burst for the cluster-autoscaler's Kubernetes client. Accepted range is 1 to 2000. When never set, HyperShift's default applies.
+- `kube_client_qps` (Number) Maximum QPS for the cluster-autoscaler's Kubernetes client. -1 disables client-side rate limiting; 0 passes the flag and client-go uses its default QPS of 5. Accepted range is -1 to 1000. When never set, HyperShift's default applies.
+- `max_free_difference_ratio` (String) Maximum difference between the total free resources of a node and the average free resources across all nodes, as a ratio between 0.0 and 1.0 (for example "0.1" is 10%), with at most 2 decimal places. Clusters Service converts the ratio to the HyperShift percent value.
 - `max_node_provision_time` (String) Maximum time cluster-autoscaler waits for node to be provisioned.
 - `max_pod_grace_period` (Number) Gives pods graceful termination time before scaling down.
 - `pod_priority_threshold` (Number) To allow users to schedule 'best-effort' pods, which shouldn't trigger Cluster Autoscaler actions, but only run when there are spare resources available.
+- `reset_on_destroy` (Boolean) When true, destroying this resource calls the API to reset the autoscaler to its defaults before removing it from state. Must be applied before destroying. Defaults to false, which only removes the resource from Terraform state and leaves the cluster's autoscaler unchanged. Requires the Clusters Service autoscaler reset API; until it is available the reset fails and the resource stays in state.
 - `resource_limits` (Attributes) Constraints of autoscaling resources. (see [below for nested schema](#nestedatt--resource_limits))
+- `scale_down` (Attributes) Configuration of scale down operation. When `enabled` is false the other scale down settings cannot be applied; Clusters Service rejects them alongside a disabled autoscaler, so they must be removed from configuration. (see [below for nested schema](#nestedatt--scale_down))
 
 <a id="nestedatt--resource_limits"></a>
 ### Nested Schema for `resource_limits`
@@ -45,6 +92,19 @@ resource "rhcs_hcp_cluster_autoscaler" "cluster_autoscaler" {
 Optional:
 
 - `max_nodes_total` (Number) Maximum number of nodes in all node groups. Cluster autoscaler will not grow the cluster beyond this number.
+
+
+<a id="nestedatt--scale_down"></a>
+### Nested Schema for `scale_down`
+
+Optional:
+
+- `delay_after_add` (String) How long after scale up that scale down evaluation resumes.
+- `delay_after_delete` (String) How long after node deletion that scale down evaluation resumes.
+- `delay_after_failure` (String) How long after scale down failure that scale down evaluation resumes.
+- `enabled` (Boolean) Should cluster-autoscaler scale down the cluster.
+- `unneeded_time` (String) How long a node should be unneeded before it is eligible for scale down.
+- `utilization_threshold` (String) Node utilization level, defined as sum of requested resources divided by capacity, below which a node can be considered for scale down.
 
 
 

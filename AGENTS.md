@@ -72,7 +72,7 @@ Thin entrypoints `CLAUDE.md` and `GEMINI.md` should only point here to avoid dri
 
 - MUST NOT: Document bypassing local hooks or verification gates.
 - MUST NOT: Hand-edit `CHANGELOG.md` for ordinary PRs (changelog is automated; see [`CONTRIBUTING.md`](CONTRIBUTING.md)).
-- MUST: Prefer existing patterns; keep commits small and reviewable.
+- MUST: Prefer existing patterns; keep changes small and reviewable.
 - MUST: Keep PR descriptions concrete with reproducible validation steps.
 - MUST NOT: Speculate refactors while implementing functional changes.
 
@@ -127,6 +127,14 @@ These are **review and design expectations**. They are not all enforced by autom
 - Do not edit generated provider docs by hand when the workflow requires regeneration; edit sources and regenerate per `CONTRIBUTING.md`.
 - Prefer existing patterns in this repo over new architecture or naming.
 - Keep error messages actionable and consistent with project standards.
+
+### Code readability
+
+Apply to new and changed code in implementation, tests, and examples.
+
+- **Naming**: Name variables for what they carry, not for their type or the call chain that produced them (`cluster` over `clusterObject`, `region` over `awsRegionValue`). In small scopes a short name is enough; in wider scopes spell out what distinguishes the value.
+- **Helpers and indirection**: Keep single-use logic inline. Extract a helper when its name states a rule the inline code would not show, when it makes the caller easier to follow, or when the logic repeats. Do not add pass-through wrappers around a single call, one-off types built and consumed in one place, or intermediate variables for values used once on the next line.
+- **Comments**: Explain what the reader cannot tell from the code, in one line. Keep required Go doc comments, invariants, bounds, security rationale, and upstream references. Keep task and ticket history in the PR or commit, not in code. Update or remove comments that are outdated, wrong, or no longer match the code they describe.
 
 ## Common implementation flows
 
@@ -260,7 +268,7 @@ To see how a similar change was done, search **merged** pull requests in this re
 
 ## Practical review heuristics for agents
 
-- Prefer small, reviewable commits scoped to one behavior change.
+- Tide squash-merges PRs in this repo, so each PR lands as a single commit. Prefer one commit per PR, as CONTRIBUTING.md describes: amend and force-push the PR branch for follow-up changes instead of stacking fixup commits, and use the commit subject format for the PR title.
 - Keep PR descriptions concrete with reproducible validation steps (align with the template’s **How to Test**).
 - Avoid speculative refactors while implementing functional changes.
 - If a change touches both Classic and HCP behavior, call out parity or intentional divergence explicitly.

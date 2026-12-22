@@ -8,6 +8,9 @@ set -euo pipefail
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
+# Terraform-compatible CLI; the Makefile exports TF_BIN (terraform, else tofu).
+tf_bin="${TF_BIN:-terraform}"
+
 staged_go_files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.go')
 staged_terraform_files=""
 while IFS= read -r tf_file; do
@@ -99,7 +102,7 @@ while IFS= read -r tf_file; do
   before_formatting=$(mktemp)
   cp "$tf_file" "$before_formatting"
 
-  terraform fmt "$tf_file" >/dev/null
+  "$tf_bin" fmt "$tf_file" >/dev/null
 
   if ! cmp -s "$before_formatting" "$tf_file"; then
     formatting_updated_files+="$tf_file"$'\n'

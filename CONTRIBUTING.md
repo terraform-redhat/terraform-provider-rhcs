@@ -35,7 +35,9 @@ issue. If you find an open issue you have encountered and can provide additional
 Code contributions are done by opening a pull request (PR). Please be sure that your PR is linked to an open issue/feature-request.
 
 ### 2. Development Environment
-* [terraform](https://www.terraform.io/) - We are using the latest version of terraform (1.6.x)  
+* [Terraform](https://www.terraform.io/) (the repository default, and the CLI CI uses) or [OpenTofu](https://opentofu.org/) - the formatting targets need a Terraform-compatible CLI. CI pins the Terraform version through `TERRAFORM_VERSION` in `build/Dockerfile.ci`.
+  - `make` detects the CLI and exports it as `TF_BIN`: `terraform` when it is on the `PATH`, otherwise `tofu`. Override the choice with `make TF_BIN=/path/to/cli <target>`.
+  - When `make` falls back to OpenTofu it prints a warning once per invocation, because CI runs Terraform and the two can differ in rare cases. Install Terraform, or set `TF_BIN`, to match CI exactly.
 * [golang](https://go.dev/) - use the version declared in `go.mod` to build the provider plugin
   - You also need to correctly setup a `GOPATH`, as well as adding `$GOPATH/bin` to your `$PATH`.
   - Fork and clone the repository to `$GOPATH/src/github.com/terraform-redhat/terraform-provider-rhcs` by the `git clone` command
@@ -73,6 +75,9 @@ The hooks are configured in `.pre-commit-config.yaml` (source of truth for hook 
 - `pre-commit` / `commit-msg` / `pre-push` stages — see that file for what each hook runs
 - `pre-push` runs the same checks as `make pre-push-checks` (`make run-checks -- pre-push --list-steps`)
 - `pre-push` runs against committed content and blocks when staged or unstaged tracked changes are present
+- `verify-gitleaks` runs the secret scan on every push, including a push that changes only documentation
+- `pre-push-checks` is skipped when a push touches only hand-written Markdown outside `docs/`, or only `renovate.json`; `docs/` is generated from schema descriptions, so a change there still runs the fast checks
+- `docs-lint` runs Vale when a push touches Markdown or another format that `.vale.ini` covers
 - Checks are fail-fast: execution stops at the first failing step
 - Never bypass security hooks. `pre-push-checks` (and Prow `ci/prow/pre-push-checks`) re-runs Gitleaks so PRs remain gated.
 

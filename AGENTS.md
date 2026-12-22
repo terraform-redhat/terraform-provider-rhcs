@@ -123,6 +123,7 @@ These are **review and design expectations**. They are not all enforced by autom
 - Do not hard code secrets, API keys, tokens, kubeconfigs, AWS credentials, or customer identifiers in code, tests, docs, examples, or logs.
 - Do not document bypassing local hooks or verification gates (`git commit --no-verify`, `SKIP=gitleaks`).
 - Do not bypass gitleaks; it runs in pre-commit and again in `make pre-push-checks` (Prow). Prefer fixing findings; allowlist only justified mocks in `.gitleaks.toml` (see `developer-docs/security.md` and `CONTRIBUTING.md`).
+- Terraform is the repository default: CI runs `make pre-push-checks` with the Terraform version pinned in `build/Dockerfile.ci`. Locally, make falls back to OpenTofu when `terraform` is not in `PATH` and warns about it. Differences are unlikely but possible (for example `fmt` output); when a check passes locally with OpenTofu and fails in CI, Terraform's result wins — fix the code, do not change checks to fit OpenTofu. See `CONTRIBUTING.md` for `TF_BIN`.
 - Do not ship silent breaking changes: call out impact and migration in the PR (see **Breaking Changes** in the PR template).
 - Do not edit generated provider docs by hand when the workflow requires regeneration; edit sources and regenerate per `CONTRIBUTING.md`.
 - Prefer existing patterns in this repo over new architecture or naming.

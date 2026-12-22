@@ -21,6 +21,16 @@ export CGO_ENABLED=0
 unexport GOROOT
 export version=""
 
+# Terraform-compatible CLI: terraform if present, otherwise tofu. Override with TF_BIN=...
+TF_BIN ?= $(shell command -v terraform 2>/dev/null || command -v tofu 2>/dev/null || echo terraform)
+export TF_BIN
+
+ifeq ($(MAKELEVEL),0)
+ifeq ($(notdir $(TF_BIN)),tofu)
+$(warning WARNING: using OpenTofu ($(TF_BIN)) instead of terraform. Terraform is the repository default and the one CI uses; results can differ in rare cases. Install terraform or set TF_BIN to match CI.)
+endif
+endif
+
 ifeq ($(shell go env GOOS),windows)
 	BINARY=terraform-provider-rhcs.exe
 	DESTINATION_PREFIX=$(APPDATA)/terraform.d/plugins
@@ -126,7 +136,7 @@ build:
 
 .PHONY: install
 install: clean build
-	platform=$$(terraform version -json | jq -r .platform); \
+	platform=$$("$(TF_BIN)" version -json | jq -r .platform); \
 	extension=""; \
 	if [[ "$${platform}" =~ ^windows_.*$$ ]]; then \
 		extension=".exe"; \
@@ -179,11 +189,11 @@ fmt_go_check: $(GCI)
 
 .PHONY: fmt_tf
 fmt_tf:
-	terraform fmt -recursive examples
+	"$(TF_BIN)" fmt -recursive examples
 
 .PHONY: fmt_tests
 fmt_tests:
-	terraform fmt -recursive tests
+	"$(TF_BIN)" fmt -recursive tests
 
 .PHONY: fmt
 fmt:
@@ -197,7 +207,7 @@ fmt-staged:
 fmt-check: fmt_go_check
 	@for dir in examples tests; do \
 		if [ -d "$$dir" ]; then \
-			terraform fmt -check -recursive "$$dir" >/dev/null; \
+			"$(TF_BIN)" fmt -check -recursive "$$dir" >/dev/null; \
 		fi; \
 	done
 

@@ -54,8 +54,22 @@ repos:
         language: script
         stages: [commit-msg]
 
+      # Pre-push stage: secret scan runs on every push, including docs-only
+      # pushes that skip the code checks below.
+      - id: verify-gitleaks
+        name: Gitleaks secret scan (pre-push)
+        description: Runs make verify-gitleaks on the working tree
+        entry: make --no-print-directory verify-gitleaks
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+
       # Pre-push stage: fast checks + unit tests only (no subsystem tests).
       # Full suite (make pre-push-checks) runs in Prow CI.
+      # Pushes touching only hand-written Markdown or renovate.json skip the
+      # code checks; docs/ is generated from schema descriptions so it is not
+      # excluded.
       - id: pre-push-checks
         name: Run pre-push checks (fast)
         description: Runs make pre-push-checks-fast (see make run-checks -- pre-push-fast --list-steps)
@@ -63,6 +77,17 @@ repos:
         language: script
         stages: [pre-push]
         pass_filenames: false
+        exclude: '^renovate\.json$|^(?!docs/).*\.md$'
+
+      # Pre-push stage: prose lint for Markdown changes.
+      - id: docs-lint
+        name: Documentation lint (Vale)
+        description: Runs make docs-lint (Vale) when documentation sources change
+        entry: make --no-print-directory docs-lint
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        files: '\.(md|adoc|ini)$'
 
 exclude: '^vendor/|^hack/tools/vendor/'
 fail_fast: true

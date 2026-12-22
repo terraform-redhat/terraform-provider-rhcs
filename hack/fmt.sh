@@ -8,6 +8,9 @@ set -euo pipefail
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
+# Terraform-compatible CLI; the Makefile exports TF_BIN (terraform, else tofu).
+tf_bin="${TF_BIN:-terraform}"
+
 declare -a terraform_targets=()
 for path in examples tests; do
   if [ -d "$path" ]; then
@@ -34,7 +37,7 @@ fi
 
 for tf_target in "${terraform_targets[@]}"; do
   set +e
-  tf_output=$(terraform fmt -check -recursive "$tf_target" 2>&1)
+  tf_output=$("$tf_bin" fmt -check -recursive "$tf_target" 2>&1)
   tf_exit_code=$?
   set -e
 
@@ -61,7 +64,7 @@ if [ "$go_format_needed" -ne 0 ]; then
 fi
 
 for tf_target in "${terraform_targets[@]}"; do
-  terraform fmt -recursive "$tf_target" >/dev/null
+  "$tf_bin" fmt -recursive "$tf_target" >/dev/null
 done
 
 echo "Formatting updates were applied (gci + gofmt + terraform fmt). Command failed so you can review and stage changes."

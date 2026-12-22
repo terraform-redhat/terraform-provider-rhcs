@@ -303,7 +303,8 @@ func (r *ClusterRosaClassicResource) Schema(ctx context.Context, req resource.Sc
 			},
 			"fips": schema.BoolAttribute{
 				Description: "When true, requests FIPS Validated / Modules in Process cryptographic libraries for the cluster. " +
-					"When omitted, Terraform records the FIPS mode reported by the API. " + common.ValueCannotBeChangedStringDescription,
+					"When omitted, Terraform records the FIPS mode reported by the API. " +
+					common.ValueCannotBeChangedStringDescription,
 				Optional: true,
 				// Computed so the value reported by OCM can be stored when the
 				// configuration omits fips, since OCM may enable FIPS without it being

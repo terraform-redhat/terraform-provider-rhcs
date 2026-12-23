@@ -29,6 +29,17 @@ WHEN deciding what practitioners configure versus what the provider/API owns:
 - DEFAULT: Framework attribute behaviors — https://developer.hashicorp.com/terraform/plugin/framework/handling-data/attributes
 - EXAMPLE: `provider/imagemirror` (`cluster_id` Required; `type` Optional+Computed+Default; `id` Computed).
 
+Two independent questions pick the flags: may the practitioner configure the value, and may the provider or API supply one when configuration is null?
+
+| Flags | Practitioner configuration | Provider/API value when configuration is null | Choose it when |
+|-------|----------------------------|-----------------------------------------------|----------------|
+| `Required` | Must configure; null is a configuration error | Not applicable — configuration is never null | The provider cannot derive the value and omission is not a valid contract. |
+| `Optional` | May configure, and may omit | No — omission plans and applies `null`. | Omission is a valid configuration and no service-selected value needs to reach Terraform through this attribute. |
+| `Optional` + `Computed` | May configure, and may omit; an explicitly configured known value MUST be respected | Permitted, not guaranteed — the provider/API may supply one | The service may report a value that the practitioner can override. |
+| `Computed` | Must not configure; configuration is rejected | Supplied by the provider/API; the value is not guaranteed to be non-null | The attribute is an output the service owns. |
+
+- MUST: Decide from the attribute contract what omission means — retain or accept the value the service reports, clear it, or stop managing the field — then pick the flags and the `Update()` behavior that express that contract. Stopping management is its own contract: skipping a PATCH alone does not establish that ownership change. Flags picked to quiet a recurring plan diff hide the contract instead of stating it. Omission, null, and clear rules in detail → [`resource-attribute-omission-semantics.md`](resource-attribute-omission-semantics.md).
+
 WHEN adding an Optional boolean that enables an API feature where the API omits the feature object entirely when disabled (Read sets the attribute to null):
 - MUST NOT: Leave it Optional-only if `false` and `null` produce different Terraform behavior. Terraform treats explicit `false` and null as distinct values — if Read always returns null when the feature is absent, a user who writes `= false` gets a perpetual plan diff (`false` → `null` on every refresh).
 - MUST: Use one of: (a) `IgnoreFalse()` plan modifier to normalize `false` → `null` in the plan so `false` is never stored in state (preferred — no schema change, no drift), (b) Optional+Computed so Read can set `false` explicitly when the API omits the feature, or (c) keep it Optional-only and accept null as the only way to express "not enabled" — but then document in the Description that `= false` is not a supported value.

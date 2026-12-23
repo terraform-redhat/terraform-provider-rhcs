@@ -324,14 +324,9 @@ func IsStreamUpgrade(version string, upgradeVersion string, stream string) (isSt
 	return isStreamUpgrade, err
 }
 
-// It will return a list of versions which have available upgrades in the specified stream (x,y,z)
-// channel mean channel group you are going to test
-// stream means minor or patch upgrade like 4.x.y if you want x upgrade set stream=x, y upgrade set to stream=y
-// step is a placeholder for future implementation. Only 1 supported now
-func GetVersionsWithUpgrades(connection *client.Connection, channel string, stream string, rosaEnabled bool, hcpEnableRequired bool, step int) (imageVersionList []*ImageVersion, err error) {
-	if step != 1 {
-		return nil, fmt.Errorf("only 1 step support right now")
-	}
+// versionsWithUpgradesSearch builds the OCM query for the enabled versions of a channel
+// group that have at least one available upgrade.
+func versionsWithUpgradesSearch(channel string, rosaEnabled bool, hcpEnableRequired bool) map[string]any {
 	filters := []string{
 		"enabled='t'",
 		fmt.Sprintf("channel_group='%s'", channel),
@@ -344,12 +339,29 @@ func GetVersionsWithUpgrades(connection *client.Connection, channel string, stre
 		filters = append(filters, "hosted_control_plane_enabled='t'")
 	}
 
-	filterParam := map[string]any{
+	return map[string]any{
 		"search": strings.Join(filters, " and "),
 		"size":   "-1",
 	}
+}
 
-	resp, err := ListVersions(connection, filterParam)
+// It will return a list of versions which have available upgrades in the specified stream (x,y,z)
+// channel mean channel group you are going to test
+// stream means minor or patch upgrade like 4.x.y if you want x upgrade set stream=x, y upgrade set to stream=y
+// step is a placeholder for future implementation. Only 1 supported now
+func GetVersionsWithUpgrades(
+	connection *client.Connection,
+	channel string,
+	stream string,
+	rosaEnabled bool,
+	hcpEnableRequired bool,
+	step int,
+) (imageVersionList []*ImageVersion, err error) {
+	if step != 1 {
+		return nil, fmt.Errorf("only 1 step support right now")
+	}
+
+	resp, err := ListVersions(connection, versionsWithUpgradesSearch(channel, rosaEnabled, hcpEnableRequired))
 	Expect(err).ToNot(HaveOccurred())
 
 	for _, ver := range resp.Items().Slice() {
@@ -410,24 +422,7 @@ func GetVersionsWithUpgradesToVersion(connection *client.Connection, targetVersi
 		return nil, fmt.Errorf("only 1 step support right now")
 	}
 
-	filters := []string{
-		"enabled='t'",
-		fmt.Sprintf("channel_group='%s'", channel),
-		"available_upgrades != ''",
-	}
-	if rosaEnabled {
-		filters = append(filters, "rosa_enabled='t'")
-	}
-	if hcpEnableRequired {
-		filters = append(filters, "hosted_control_plane_enabled='t'")
-	}
-
-	filterParam := map[string]any{
-		"search": strings.Join(filters, " and "),
-		"size":   "-1",
-	}
-
-	resp, err := ListVersions(connection, filterParam)
+	resp, err := ListVersions(connection, versionsWithUpgradesSearch(channel, rosaEnabled, hcpEnableRequired))
 	Expect(err).ToNot(HaveOccurred())
 
 	semTargetVer, err := semver.NewVersion(targetVersion)

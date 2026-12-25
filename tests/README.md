@@ -126,6 +126,24 @@ To declare the profile cluster type to be run, use the below variable::
 
 * export CLUSTER_PROFILE = \<rosa-tf-profile\>
 
+##### MAJOR_VERSION
+
+Optional. Constrains the OpenShift version the cluster is created with, as a major or a
+major.minor version:
+
+* export MAJOR_VERSION = \<major\[.minor\] version\>
+
+For a profile with `version: "z-1"` the source version and its upgrade target are both
+resolved under that constraint before the cluster is created, and the resolved edge is
+recorded in the output directory. The Z-stream upgrade case then upgrades along the recorded
+edge instead of picking a target of its own, and fails rather than upgrade elsewhere when the
+cluster no longer matches it. An edge needs released versions, the same major and minor
+version on both ends, and a strictly newer patch version on the target, so a pre-release such
+as `4.20.0-rc.1` does not qualify on either end. Preparation fails when the channel group
+offers no such upgrade. When the
+variable is unset, the source version is resolved as before and the upgrade case picks its
+own target.
+
 ### Running a local CI simulation
 
 This feature allows for running tests through a case filter to simulate CI. Anyone can customize the case label filter to select the specific cases that would be run.

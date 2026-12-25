@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	client "github.com/openshift-online/ocm-sdk-go"
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 
 	"github.com/terraform-redhat/terraform-provider-rhcs/tests/utils/cms"
@@ -30,6 +31,7 @@ type ProfileHandler interface {
 	DestroyRHCSClusterResources(token string) error
 	GenerateClusterCreationArgs(token string) (*exec.ClusterArgs, error)
 	RetrieveClusterID() (string, error)
+	ZStreamUpgradeTarget(currentVersion string, availableUpgrades []string) (string, error)
 
 	// This will create a new profile handler with a different TF workspace (adding `-dup` suffix to current)
 	Duplicate() ProfileHandler
@@ -122,6 +124,10 @@ type ProfileSpec interface {
 type profileContext struct {
 	profile         *Profile
 	tfWorkspaceName string
+
+	// zStreamUpgradePair is the upgrade edge resolved for a constrained Z-stream profile,
+	// recorded when the cluster it belongs to is created.
+	zStreamUpgradePair *cms.ZStreamUpgradePair
 }
 
 func NewProfileHandlerFromYamlFile() (handler ProfileHandler, err error) {
@@ -614,8 +620,10 @@ func (ctx *profileContext) PrepareVersionAndChannelGroup() (version string, chan
 		versions, _ := cms.GetVersionsWithUpgrades(cms.RHCSConnection, channelGroup, constants.Y, true, false, 1)
 		version = versions[len(versions)-1].RawID
 	case constants.VersionZStream:
-		versions, _ := cms.GetVersionsWithUpgrades(cms.RHCSConnection, channelGroup, constants.Z, true, false, 1)
-		version = versions[len(versions)-1].RawID
+		version, err = ctx.prepareZStreamVersion(cms.RHCSConnection, channelGroup)
+		if err != nil {
+			return
+		}
 	case constants.VersionEOL:
 		version = ""
 	default:
@@ -626,6 +634,40 @@ func (ctx *profileContext) PrepareVersionAndChannelGroup() (version string, chan
 	return
 }
 
+// prepareZStreamVersion resolves the version to provision for a Z-stream upgrade profile.
+// Without a version constraint the newest version that offers a Z-stream upgrade is used.
+// With one, the whole source -> target edge is resolved and kept for the cluster creation to
+// record, so that the upgrade case upgrades along the edge validated here.
+func (ctx *profileContext) prepareZStreamVersion(
+	connection *client.Connection,
+	channelGroup string,
+) (string, error) {
+	constraint := ctx.GetMajorVersion()
+	if constraint == "" {
+		versions, err := cms.GetVersionsWithUpgrades(connection, channelGroup, constants.Z, true, false, 1)
+		if err != nil {
+			return "", err
+		}
+		if len(versions) == 0 {
+			return "", fmt.Errorf(
+				"no version of channel group '%s' offers a Z-stream upgrade", channelGroup)
+		}
+		return versions[len(versions)-1].RawID, nil
+	}
+
+	pair, err := cms.GetZStreamUpgradePair(connection, channelGroup, constraint, true, false)
+	if err != nil {
+		return "", fmt.Errorf(
+			"cannot resolve a Z-stream upgrade edge of channel group '%s' on version constraint '%s': %w",
+			channelGroup, constraint, err)
+	}
+	Logger.Infof("Z-stream upgrade edge %s resolved on version constraint %s of channel group %s",
+		pair, constraint, channelGroup)
+
+	ctx.zStreamUpgradePair = &pair
+	return pair.Source, nil
+}
+
 func (ctx *profileContext) GenerateClusterCreationArgs(token string) (clusterArgs *exec.ClusterArgs, err error) {
 	// For Shared VPC
 	var clusterAwsAccount string
@@ -633,6 +675,9 @@ func (ctx *profileContext) GenerateClusterCreationArgs(token string) (clusterArg
 	var ingressRoleArn string
 
 	version, channelGroup, err := ctx.PrepareVersionAndChannelGroup()
+	if err != nil {
+		return nil, err
+	}
 
 	clusterArgs = &exec.ClusterArgs{
 		OpenshiftVersion: new(version),
@@ -964,6 +1009,12 @@ func (ctx *profileContext) CreateRHCSClusterByProfile(token string) (string, err
 	}
 	clusterService, err := ctx.Services().GetClusterService()
 	if err != nil {
+		defer ctx.DestroyRHCSClusterResources(token)
+		return "", err
+	}
+	// Record before provisioning, so that the upgrade case can tell a cluster created along a
+	// resolved upgrade edge from one created without a version constraint.
+	if err = recordZStreamUpgradePair(ctx.zStreamUpgradePair); err != nil {
 		defer ctx.DestroyRHCSClusterResources(token)
 		return "", err
 	}

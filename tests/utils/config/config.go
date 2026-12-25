@@ -211,6 +211,13 @@ func GetClusterTrustBundleFilename() string {
 	return path.Join(GetRHCSOutputDir(), "ca.cert")
 }
 
+// GetZStreamUpgradePairFilename is the file the Z-stream upgrade edge resolved before
+// provisioning is recorded in. It lives in the output directory so that it reaches the
+// upgrade step, which runs in a separate CI pod.
+func GetZStreamUpgradePairFilename() string {
+	return path.Join(GetRHCSOutputDir(), "z-stream-upgrade-pair.json")
+}
+
 func GetClusterAdminUserFilename() string {
 	return path.Join(GetRHCSOutputDir(), "cluster-admin-user")
 }

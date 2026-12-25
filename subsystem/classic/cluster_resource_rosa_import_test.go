@@ -17,13 +17,16 @@ limitations under the License.
 package classic
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2/dsl/core"             // nolint
 	. "github.com/onsi/gomega"                         // nolint
 	. "github.com/onsi/gomega/ghttp"                   // nolint
 	. "github.com/openshift-online/ocm-sdk-go/testing" // nolint
 
+	"github.com/terraform-redhat/terraform-provider-rhcs/build"
 	. "github.com/terraform-redhat/terraform-provider-rhcs/subsystem/framework"
 )
 
@@ -224,5 +227,102 @@ var _ = Describe("rhcs_cluster_rosa_classic - import", func() {
 				To(MatchJQ(".attributes.replicas", nil))
 		})
 
+	})
+
+	Context("FIPS", func() {
+		const fipsImportConfig = `
+			resource "rhcs_cluster_rosa_classic" "my_cluster" {
+				name           = "my-cluster"
+				cloud_region   = "us-west-1"
+				aws_account_id = "123456789012"
+				sts = {
+					operator_role_prefix = "test"
+					role_arn = "",
+					support_role_arn = "",
+					instance_iam_roles = {
+						master_role_arn = "",
+						worker_role_arn = "",
+					}
+				}
+				%s
+			}`
+		const clusterRoute = "/api/clusters_mgmt/v1/clusters/123"
+		// The account, ready state and OCM properties make the imported cluster match the
+		// configuration and accept updates, as a cluster returned by OCM does.
+		const accountOp = `{"op": "add", "path": "/aws/account_id", "value": "123456789012"}`
+		const readyOp = `{"op": "add", "path": "/state", "value": "ready"}`
+		propertiesOp := `{"op": "add", "path": "/properties", "value": {
+			"rosa_tf_version": "` + build.Version + `",
+			"rosa_tf_commit": "` + build.Commit + `"
+		}}`
+		const fipsEnabledOp = `{"op": "add", "path": "/fips", "value": true}`
+		const workloadMonitoringDisabledOp = `{"op": "add", "path": "/disable_user_workload_monitoring", "value": true}`
+
+		clusterPatch := func(ops ...string) string {
+			return "[" + strings.Join(append([]string{accountOp, readyOp, propertiesOp}, ops...), ",") + "]"
+		}
+		expectClusterGet := func(ops ...string) {
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, clusterRoute),
+					RespondWithPatchedJSON(http.StatusOK, template, clusterPatch(ops...)),
+				),
+			)
+		}
+		importCluster := func() {
+			GinkgoHelper()
+			Terraform.Source(`resource "rhcs_cluster_rosa_classic" "my_cluster" {}`)
+			Expect(Terraform.Import("rhcs_cluster_rosa_classic.my_cluster", "123").ExitCode).To(BeZero())
+		}
+
+		It("records fips for a FIPS cluster and plans no change when fips is omitted", func() {
+			expectClusterGet(fipsEnabledOp)
+			importCluster()
+			Expect(Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")).
+				To(MatchJQ(".attributes.fips", true))
+
+			expectClusterGet(fipsEnabledOp)
+			Terraform.Source(fmt.Sprintf(fipsImportConfig, ""))
+			// -detailed-exitcode exits 0 for an empty plan and 2 when changes are planned.
+			runOutput := Terraform.Run("plan", "-detailed-exitcode")
+			Expect(runOutput.ExitCode).To(BeZero())
+		})
+
+		It("keeps a null fips for a cluster without FIPS, as earlier provider versions stored it", func() {
+			expectClusterGet()
+			importCluster()
+			Expect(Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")).
+				To(MatchJQ(".attributes.fips", nil))
+
+			expectClusterGet()
+			Terraform.Source(fmt.Sprintf(fipsImportConfig, ""))
+			runOutput := Terraform.Run("plan", "-detailed-exitcode")
+			Expect(runOutput.ExitCode).To(BeZero())
+
+			// An unrelated change must carry the null fips through the plan rather than
+			// marking it unknown, which the immutability check would reject on apply.
+			expectClusterGet()
+			Terraform.Source(fmt.Sprintf(fipsImportConfig, "disable_workload_monitoring = true"))
+			runOutput = Terraform.Run("plan", "-detailed-exitcode")
+			Expect(runOutput.ExitCode).To(Equal(2))
+			runOutput.VerifyOutputContainsSubstring("disable_workload_monitoring")
+			runOutput.VerifyOutputDoesNotContainSubstring("fips")
+
+			expectClusterGet()
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodPatch, clusterRoute),
+					VerifyJQ(`.disable_user_workload_monitoring`, true),
+					VerifyJQ(`.fips`, nil),
+					RespondWithPatchedJSON(http.StatusOK, template, clusterPatch(workloadMonitoringDisabledOp)),
+				),
+			)
+			expectClusterGet(workloadMonitoringDisabledOp)
+			runOutput = Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+			resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+			Expect(resource).To(MatchJQ(".attributes.fips", nil))
+			Expect(resource).To(MatchJQ(".attributes.disable_workload_monitoring", true))
+		})
 	})
 })

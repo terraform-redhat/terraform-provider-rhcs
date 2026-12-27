@@ -21,7 +21,7 @@ require (
 	github.com/onsi/ginkgo/v2 v2.40.0
 	github.com/onsi/gomega v1.47.2
 	github.com/openshift-online/ocm-common v0.0.51
-	github.com/openshift-online/ocm-sdk-go v0.1.522
+	github.com/openshift-online/ocm-sdk-go v0.1.523
 	github.com/pkg/errors v0.9.1
 	github.com/segmentio/ksuid v1.0.4
 	github.com/sirupsen/logrus v1.10.2
@@ -119,8 +119,8 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/oklog/run v1.2.0 // indirect
-	github.com/openshift-online/ocm-api-model/clientapi v0.0.474 // indirect
-	github.com/openshift-online/ocm-api-model/model v0.0.474 // indirect
+	github.com/openshift-online/ocm-api-model/clientapi v0.0.476 // indirect
+	github.com/openshift-online/ocm-api-model/model v0.0.476 // indirect
 	github.com/posener/complete v1.2.3 // indirect
 	github.com/prometheus/client_golang v1.23.2 // indirect
 	github.com/prometheus/client_model v0.6.2 // indirect

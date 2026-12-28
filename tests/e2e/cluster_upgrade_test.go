@@ -68,12 +68,13 @@ var _ = Describe("Upgrade", func() {
 			}
 			clusterResp, err := cms.RetrieveClusterDetail(cms.RHCSConnection, clusterID)
 			Expect(err).ToNot(HaveOccurred())
-			targetV, err = cms.GetVersionUpgradeTarget(clusterResp.Body().Version().RawID(),
-				constants.Z, availableUpgrades)
+			currentVersion := clusterResp.Body().Version().RawID()
+
+			By("Resolve the upgrade target")
+			targetV, err = profileHandler.ZStreamUpgradeTarget(currentVersion, availableUpgrades)
 			Expect(err).ToNot(HaveOccurred())
 
 			By("Validate invalid OCP version - downgrade")
-			currentVersion := string(clusterResp.Body().Version().RawID())
 			splittedVersion := strings.Split(currentVersion, ".")
 			zStreamV, err := strconv.Atoi(splittedVersion[2])
 			Expect(err).ToNot(HaveOccurred())

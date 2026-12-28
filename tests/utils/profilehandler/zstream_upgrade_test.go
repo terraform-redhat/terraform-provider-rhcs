@@ -5,8 +5,12 @@ package profilehandler
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
+	"path"
+	"strings"
 	"testing"
 	"time"
 
@@ -329,9 +333,43 @@ func TestRecordZStreamUpgradePairRemovesAStaleEdge(t *testing.T) {
 	if recordedEdgeExists(t) {
 		t.Fatal("the stale edge was kept, want it removed")
 	}
+}
 
-	// Removing an edge that was never recorded is not an error either.
+func TestRecordZStreamUpgradePairWithoutAnEdgeToRemove(t *testing.T) {
+	useTemporaryOutputDir(t)
+
+	// Nothing recorded yet is the normal case for a cluster created without a constraint.
 	if err := recordZStreamUpgradePair(nil); err != nil {
 		t.Fatalf("recordZStreamUpgradePair(nil) returned %v, want no error", err)
+	}
+	if recordedEdgeExists(t) {
+		t.Fatal("an edge was created, want none")
+	}
+}
+
+func TestRecordZStreamUpgradePairFailsOnUndeletableStaleEdge(t *testing.T) {
+	useTemporaryOutputDir(t)
+	filename := config.GetZStreamUpgradePairFilename()
+
+	// A non-empty directory at the edge path makes the removal fail with an error other than
+	// "not exist", whatever user the test runs as.
+	if err := os.Mkdir(filename, 0755); err != nil {
+		t.Fatalf("os.Mkdir() returned %v, want no error", err)
+	}
+	if err := os.WriteFile(path.Join(filename, "keeps-the-removal-failing"), []byte("x"), 0644); err != nil {
+		t.Fatalf("os.WriteFile() returned %v, want no error", err)
+	}
+
+	err := recordZStreamUpgradePair(nil)
+	if err == nil {
+		t.Fatal("recordZStreamUpgradePair(nil) returned no error, want the removal failure")
+	}
+	// Provisioning has to stop on it, so the error names the edge and keeps the cause.
+	if !strings.Contains(err.Error(), filename) {
+		t.Errorf("error %q does not name %q", err, filename)
+	}
+	var removal *fs.PathError
+	if !errors.As(err, &removal) || removal.Path != filename {
+		t.Errorf("error %q does not wrap the removal of %q", err, filename)
 	}
 }

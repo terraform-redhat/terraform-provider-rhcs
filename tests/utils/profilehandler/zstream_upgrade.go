@@ -23,10 +23,14 @@ import (
 func recordZStreamUpgradePair(pair *cms.ZStreamUpgradePair) error {
 	filename := config.GetZStreamUpgradePairFilename()
 	if pair == nil {
-		// An edge that survives is not silently used: the upgrade case checks it against the
-		// cluster and fails, so a failed removal does not have to fail the cluster creation.
+		// A surviving edge of an earlier run passes both guards of the upgrade case whenever
+		// the new cluster happens to run its source version and to still offer its target, so
+		// stop before provisioning rather than upgrade along it. Having no edge to remove is
+		// the normal case.
 		if err := helper.DeleteFile(filename); err != nil && !os.IsNotExist(err) {
-			log.Logger.Warnf("Cannot remove the Z-stream upgrade edge recorded in %s: %v", filename, err)
+			return fmt.Errorf(
+				"cannot remove the Z-stream upgrade edge recorded in %s by an earlier run: %w",
+				filename, err)
 		}
 		return nil
 	}

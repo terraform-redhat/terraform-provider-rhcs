@@ -131,7 +131,8 @@ To declare the profile cluster type to be run, use the below variable::
 Optional. Constrains the OpenShift version the cluster is created with, as a major or a
 major.minor version:
 
-* export MAJOR_VERSION = \<major\[.minor\] version\>
+* export MAJOR_VERSION=4
+* export MAJOR_VERSION=4.20
 
 For a profile with `version: "z-1"` the source version and its upgrade target are both
 resolved under that constraint before the cluster is created, and the resolved edge is

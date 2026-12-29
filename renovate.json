@@ -2,7 +2,8 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
-    ":gitSignOff"
+    ":gitSignOff",
+    "security:gomodIndirectSecurityUpdates"
   ],
   "dockerfile": {
     "managerFilePatterns": [
@@ -29,28 +30,10 @@
     "postUpdateOptions": [
       "gomodUpdateImportPaths",
       "gomodTidy"
-    ],
-    "packageRules": [
-      {
-        "matchManagers": [
-          "gomod"
-        ],
-        "matchDepTypes": [
-          "indirect"
-        ],
-        "enabled": false
-      }
     ]
   },
   "dependencyDashboard": true,
   "minimumReleaseAge": "3 days",
-  "osvVulnerabilityAlerts": true,
-  "vulnerabilityAlerts": {
-    "enabled": true,
-    "groupName": "security fixes",
-    "groupSlug": "security-fixes",
-    "prConcurrentLimit": 5
-  },
   "customManagers": [
     {
       "description": "Update gci in Makefile",

@@ -267,10 +267,10 @@ github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/oklog/run v1.2.0 h1:O8x3yXwah4A73hJdlrwo/2X6J62gE5qTMusH0dvz60E=
 github.com/oklog/run v1.2.0/go.mod h1:mgDbKRSwPhJfesJ4PntqFUbKQRZ50NgmZTSPlFA0YFk=
-github.com/onsi/ginkgo/v2 v2.40.0 h1:T/4y+DNsTrIkyvWY8FKPP/eKVDQQjCUJqF/dEL0Qmmk=
-github.com/onsi/ginkgo/v2 v2.40.0/go.mod h1:DT/+EFpB5qnMjbiNcNlC3JmV9eyevTF2S54dNGLOaAQ=
-github.com/onsi/gomega v1.47.2 h1:5DWkb1upvyGLIJ0dUJyhbhyY/GnuT3yrR4uYpmyRhLU=
-github.com/onsi/gomega v1.47.2/go.mod h1:1AlNjg7LlWHAPZ1sb4dQZajlE80od5Z2gJzxToZVsxk=
+github.com/onsi/ginkgo/v2 v2.40.4 h1:Pm8UTxMW8xcbLJMHI3r4oOvUd4QNVrseii8AYLygwUw=
+github.com/onsi/ginkgo/v2 v2.40.4/go.mod h1:DT/+EFpB5qnMjbiNcNlC3JmV9eyevTF2S54dNGLOaAQ=
+github.com/onsi/gomega v1.47.5 h1:e1cmco+NPQKOGXyXjHfuSIP7ZpBgRSm4g1QivrUjJT0=
+github.com/onsi/gomega v1.47.5/go.mod h1:1AlNjg7LlWHAPZ1sb4dQZajlE80od5Z2gJzxToZVsxk=
 github.com/openshift-online/ocm-api-model/clientapi v0.0.476 h1:CwXg/kvJuKnTkwoiDJYlVagX8TnLNMnl1qRdfpkSsI8=
 github.com/openshift-online/ocm-api-model/clientapi v0.0.476/go.mod h1:fZwy5HY2URG9nrExvQeXrDU/08TGqZ16f8oymVEN5lo=
 github.com/openshift-online/ocm-api-model/model v0.0.476 h1:jSiLM9BAZl0vct/y4VOU8l6Ctpb8gKzSaSpuQXBwezM=

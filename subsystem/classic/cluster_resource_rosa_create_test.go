@@ -6570,4 +6570,194 @@ var _ = Describe("rhcs_cluster_rosa_classic - create", func() {
 			SetDeleteProtectionError(false)
 		})
 	})
+
+	Context("FIPS", func() {
+		const cluster123Route = "/api/clusters_mgmt/v1/clusters/123"
+		const fipsClusterConfig = `
+			resource "rhcs_cluster_rosa_classic" "my_cluster" {
+				name           = "my-cluster"
+				cloud_region   = "us-west-1"
+				aws_account_id = "123456789012"
+				sts = {
+					operator_role_prefix = "test"
+					role_arn = "",
+					support_role_arn = "",
+					instance_iam_roles = {
+						master_role_arn = "",
+						worker_role_arn = "",
+					}
+				}
+				%s
+			}`
+		const stsOp = `{
+			"op": "add",
+			"path": "/aws",
+			"value": {
+				"ec2_metadata_http_tokens": "optional",
+				"sts" : {
+					"oidc_endpoint_url": "https://127.0.0.1",
+					"thumbprint": "111111",
+					"role_arn": "",
+					"support_role_arn": "",
+					"instance_iam_roles" : {
+						"master_role_arn" : "",
+						"worker_role_arn" : ""
+					},
+					"operator_role_prefix" : "test"
+				}
+			}
+		}`
+		const fipsEnabledOp = `{"op": "add", "path": "/fips", "value": true}`
+		const fipsDisabledOp = `{"op": "add", "path": "/fips", "value": false}`
+		const workloadMonitoringDisabledOp = `{"op": "add", "path": "/disable_user_workload_monitoring", "value": true}`
+
+		clusterPatch := func(ops ...string) string {
+			return "[" + strings.Join(append([]string{stsOp}, ops...), ",") + "]"
+		}
+		clusterConfig := func(attributes string) string {
+			return fmt.Sprintf(fipsClusterConfig, attributes)
+		}
+		// expectCreate verifies the FIPS value requested from OCM (nil when the request
+		// omits it) and answers with the cluster built from the given patch.
+		expectCreate := func(requestedFips any, responsePatch string) {
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, "/api/clusters_mgmt/v1/versions"),
+					RespondWithJSON(http.StatusOK, versionListPage1),
+				),
+				CombineHandlers(
+					VerifyRequest(http.MethodPost, "/api/clusters_mgmt/v1/clusters"),
+					VerifyJQ(`.fips`, requestedFips),
+					RespondWithPatchedJSON(http.StatusCreated, template, responsePatch),
+				),
+			)
+		}
+		expectRefresh := func(responsePatch string) {
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodGet, cluster123Route),
+					RespondWithPatchedJSON(http.StatusOK, template, responsePatch),
+				),
+			)
+		}
+		// expectNoChanges runs a plan that refreshes the cluster and fails when Terraform
+		// plans any change: -detailed-exitcode exits 0 for an empty plan and 2 otherwise.
+		expectNoChanges := func() {
+			GinkgoHelper()
+			runOutput := Terraform.Run("plan", "-detailed-exitcode")
+			Expect(runOutput.ExitCode).To(BeZero())
+		}
+		// expectRefreshedFips persists a refresh, which a plan doesn't, and checks the
+		// fips value read back from OCM. An omitted fips plans whatever Read returns, so
+		// an empty plan alone can't show that Read kept the right value.
+		expectRefreshedFips := func(responsePatch string, fips bool) {
+			GinkgoHelper()
+			expectRefresh(responsePatch)
+			Expect(Terraform.Run("apply", "-refresh-only", "-auto-approve").ExitCode).To(BeZero())
+			Expect(Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")).To(MatchJQ(".attributes.fips", fips))
+		}
+
+		It("records the FIPS state reported by OCM when fips is omitted", func() {
+			// OCM can enable FIPS when the request doesn't ask for it; the provider must
+			// neither request nor suppress it, and must record what OCM reports.
+			expectCreate(nil, clusterPatch(fipsEnabledOp))
+			Terraform.Source(clusterConfig(""))
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+			resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+			Expect(resource).To(MatchJQ(".attributes.fips", true))
+			Expect(resource).To(MatchJQ(".status", nil))
+
+			expectRefresh(clusterPatch(fipsEnabledOp))
+			expectNoChanges()
+			expectRefreshedFips(clusterPatch(fipsEnabledOp), true)
+		})
+
+		It("records fips as false when it is omitted and OCM does not enable FIPS", func() {
+			expectCreate(nil, clusterPatch())
+			Terraform.Source(clusterConfig(""))
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+			resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+			Expect(resource).To(MatchJQ(".attributes.fips", false))
+
+			expectRefresh(clusterPatch())
+			expectNoChanges()
+			expectRefreshedFips(clusterPatch(), false)
+		})
+
+		It("requests FIPS when fips is true", func() {
+			expectCreate(true, clusterPatch(fipsEnabledOp))
+			Terraform.Source(clusterConfig("fips = true"))
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+			resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+			Expect(resource).To(MatchJQ(".attributes.fips", true))
+
+			expectRefresh(clusterPatch(fipsEnabledOp))
+			expectNoChanges()
+		})
+
+		It("keeps an explicit false without requesting FIPS", func() {
+			expectCreate(nil, clusterPatch(fipsDisabledOp))
+			Terraform.Source(clusterConfig("fips = false"))
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+			resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+			Expect(resource).To(MatchJQ(".attributes.fips", false))
+
+			expectRefresh(clusterPatch(fipsDisabledOp))
+			expectNoChanges()
+		})
+
+		It("keeps the recorded FIPS state through an unrelated update", func() {
+			expectCreate(nil, clusterPatch(fipsEnabledOp))
+			Terraform.Source(clusterConfig(""))
+			Expect(Terraform.Apply().ExitCode).To(BeZero())
+
+			expectRefresh(clusterPatch(fipsEnabledOp))
+			TestServer.AppendHandlers(
+				CombineHandlers(
+					VerifyRequest(http.MethodPatch, cluster123Route),
+					VerifyJQ(`.disable_user_workload_monitoring`, true),
+					VerifyJQ(`.fips`, nil),
+					RespondWithPatchedJSON(http.StatusOK, template,
+						clusterPatch(fipsEnabledOp, workloadMonitoringDisabledOp)),
+				),
+			)
+			expectRefresh(clusterPatch(fipsEnabledOp, workloadMonitoringDisabledOp))
+			Terraform.Source(clusterConfig("disable_workload_monitoring = true"))
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).To(BeZero())
+			resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+			Expect(resource).To(MatchJQ(".attributes.fips", true))
+			Expect(resource).To(MatchJQ(".attributes.disable_workload_monitoring", true))
+		})
+
+		It("still rejects changing fips after creation", func() {
+			expectCreate(nil, clusterPatch(fipsEnabledOp))
+			Terraform.Source(clusterConfig(""))
+			Expect(Terraform.Apply().ExitCode).To(BeZero())
+
+			// No PATCH handler: the change must be rejected before anything is sent to OCM.
+			expectRefresh(clusterPatch(fipsEnabledOp))
+			Terraform.Source(clusterConfig("fips = false"))
+			runOutput := Terraform.Apply()
+			Expect(runOutput.ExitCode).NotTo(BeZero())
+			runOutput.VerifyErrorContainsSubstring("Attribute fips, cannot be changed from true to false")
+			resource := Terraform.Resource("rhcs_cluster_rosa_classic", "my_cluster")
+			Expect(resource).To(MatchJQ(".attributes.fips", true))
+		})
+
+		It("does not plan a change when fips = true is removed from the configuration", func() {
+			expectCreate(true, clusterPatch(fipsEnabledOp))
+			Terraform.Source(clusterConfig("fips = true"))
+			Expect(Terraform.Apply().ExitCode).To(BeZero())
+
+			expectRefresh(clusterPatch(fipsEnabledOp))
+			Terraform.Source(clusterConfig(""))
+			expectNoChanges()
+			expectRefreshedFips(clusterPatch(fipsEnabledOp), true)
+		})
+	})
 })

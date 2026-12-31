@@ -46,9 +46,11 @@ resource "rhcs_machine_pool" "example" {
 When `ignore_deletion_error = true`:
 
 1. Terraform attempts to delete the machine pool via the API
-2. If the deletion fails (e.g., pool already deleted), Terraform ignores the error and displays a warning message
+2. If the deletion fails (e.g., the API refuses to delete the remaining pool), Terraform ignores the error and displays a warning message
 3. The resource is removed from Terraform state
 4. Subsequent cluster deletion can proceed normally
+
+A machine pool that was already deleted, or whose cluster no longer exists, is removed from Terraform state without an error or a warning, whether or not `ignore_deletion_error` is set.
 
 ### Warning Message
 

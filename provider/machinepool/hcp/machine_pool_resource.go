@@ -594,8 +594,16 @@ func (r *HcpMachinePoolResource) magicImport(ctx context.Context, plan *HcpMachi
 	plan.ID = types.StringValue(nodePoolName)
 	adjustInitialStateToPlan(state, plan)
 
-	notFound, diags := readState(ctx, state, r.clusterCollection)
-	if notFound {
+	poolNotFound, diags, clusterNotFoundErr := readState(ctx, state, r.clusterCollection)
+	if clusterNotFoundErr != nil {
+		diags.AddError(
+			"Can't find cluster",
+			fmt.Sprintf(
+				"Can't find cluster with identifier '%s': %v",
+				plan.Cluster.ValueString(), clusterNotFoundErr,
+			),
+		)
+	} else if poolNotFound {
 		// We disallow creating a machine pool with the default name. This
 		// case can only happen if the default machine pool was deleted and
 		// the user tries to recreate it.
@@ -632,8 +640,17 @@ func (r *HcpMachinePoolResource) Read(ctx context.Context, req resource.ReadRequ
 		return
 	}
 
-	notFound, diags := readState(ctx, state, r.clusterCollection)
-	if notFound {
+	poolNotFound, diags, clusterNotFoundErr := readState(ctx, state, r.clusterCollection)
+	if clusterNotFoundErr != nil {
+		// The cluster was deleted, and its machine pools with it. Remove the pool
+		// from the state without an error so that destroy doesn't try to delete it.
+		tflog.Warn(ctx, fmt.Sprintf("cluster (%s) of machine pool (%s) not found, removing from state",
+			state.Cluster.ValueString(), state.ID.ValueString(),
+		))
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	if poolNotFound {
 		// If we can't find the machine pool, it was deleted. Remove if from the
 		// state and don't return an error so the TF apply() will automatically
 		// recreate it.
@@ -651,15 +668,17 @@ func (r *HcpMachinePoolResource) Read(ctx context.Context, req resource.ReadRequ
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
-func fetchCluster(ctx context.Context, state *HcpMachinePoolState, collection *cmv1.ClustersClient, diags *diag.Diagnostics) *cmv1.Cluster {
+// fetchCluster returns the cluster of the machine pool. When OCM reports that the
+// cluster doesn't exist it returns that error as notFoundErr without adding a
+// diagnostic, so that each caller decides how to handle it. Any other failure adds
+// an error diagnostic.
+func fetchCluster(ctx context.Context, state *HcpMachinePoolState, collection *cmv1.ClustersClient,
+	diags *diag.Diagnostics) (cluster *cmv1.Cluster, notFoundErr error) {
 	clusterResource := collection.Cluster(state.Cluster.ValueString())
 	getCluster, err := clusterResource.Get().SendContext(ctx)
 	if err != nil {
-		if getCluster.Status() == http.StatusNotFound {
-			tflog.Warn(ctx, fmt.Sprintf("cluster '%s' not found, clearing state",
-				state.Cluster.ValueString(),
-			))
-			return nil
+		if getCluster != nil && getCluster.Status() == http.StatusNotFound {
+			return nil, err
 		}
 		diags.AddError(
 			"Can't find cluster",
@@ -668,15 +687,20 @@ func fetchCluster(ctx context.Context, state *HcpMachinePoolState, collection *c
 				state.Cluster.ValueString(), err,
 			),
 		)
-		return nil
+		return nil, nil
 	}
-	return getCluster.Body()
+	return getCluster.Body(), nil
 }
 
-func readState(ctx context.Context, state *HcpMachinePoolState, collection *cmv1.ClustersClient) (poolNotFound bool, diags diag.Diagnostics) {
+// readState refreshes the state from OCM. When OCM reports that the cluster doesn't
+// exist it returns that error as clusterNotFoundErr, and when it reports that the
+// machine pool doesn't exist it returns poolNotFound, in both cases without adding
+// a diagnostic.
+func readState(ctx context.Context, state *HcpMachinePoolState, collection *cmv1.ClustersClient) (
+	poolNotFound bool, diags diag.Diagnostics, clusterNotFoundErr error) {
 	diags = diag.Diagnostics{}
 
-	clusterObject := fetchCluster(ctx, state, collection, &diags)
+	clusterObject, clusterNotFoundErr := fetchCluster(ctx, state, collection, &diags)
 	if clusterObject == nil {
 		return
 	}
@@ -811,7 +835,12 @@ func (r *HcpMachinePoolResource) doUpdate(ctx context.Context, state *HcpMachine
 		return diags
 	}
 
-	clusterObject := fetchCluster(ctx, plan, r.clusterCollection, &diags)
+	clusterObject, clusterNotFoundErr := fetchCluster(ctx, plan, r.clusterCollection, &diags)
+	if clusterNotFoundErr != nil {
+		tflog.Warn(ctx, fmt.Sprintf("cluster (%s) of machine pool (%s) not found: %v",
+			plan.Cluster.ValueString(), state.ID.ValueString(), clusterNotFoundErr,
+		))
+	}
 	if clusterObject == nil {
 		return diags
 	}
@@ -1405,8 +1434,17 @@ func (r *HcpMachinePoolResource) Delete(ctx context.Context, req resource.Delete
 	resource := r.clusterCollection.Cluster(state.Cluster.ValueString()).
 		NodePools().
 		NodePool(state.ID.ValueString())
-	_, err := resource.Delete().SendContext(ctx)
+	response, err := resource.Delete().SendContext(ctx)
 	if err != nil {
+		if response != nil && response.Status() == http.StatusNotFound {
+			// The machine pool, or its whole cluster, is already gone, so there is
+			// nothing left to delete:
+			tflog.Warn(ctx, fmt.Sprintf("machine pool (%s) of cluster (%s) not found, removing from state: %v",
+				state.ID.ValueString(), state.Cluster.ValueString(), err,
+			))
+			resp.State.RemoveResource(ctx)
+			return
+		}
 		if common.BoolWithFalseDefault(state.IgnoreDeletionError) {
 			resp.Diagnostics.AddWarning(
 				"Cannot delete machine pool",
